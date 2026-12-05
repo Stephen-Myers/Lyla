@@ -1,4 +1,4 @@
-import type { LylaConfig } from '../shared/types';
+import type { LylaConfig, PluginsConfig } from '../shared/types';
 import { resolveModelForProvider } from './llmDefaults';
 
 export const CONFIG_VERSION = 1;
@@ -75,6 +75,28 @@ export const DEFAULT_CONFIG: LylaConfig = {
     excludedApplications: [],
     excludedDisplayIds: [],
   },
+  plugins: {
+    emulatorAi: {
+      enabled: false,
+      baseUrl: 'http://127.0.0.1:8765',
+      token: '',
+      requestTimeoutMs: 8000,
+      pollIntervalMs: 2500,
+      maxReconnectDelayMs: 30000,
+      defaultMode: 'team',
+      spokenUpdates: 'important',
+      supervision: {
+        mode: 'passive',
+        intervalMs: 20000,
+        interventionCooldownMs: 120000,
+        duplicateWindowMs: 600000,
+        maxModelRequestsPerHour: 30,
+        maxInterventionsPerHour: 6,
+        useVision: true,
+        allowCloudModels: false,
+      },
+    },
+  },
 };
 
 export function mergeConfig(partial: Partial<LylaConfig> | undefined): LylaConfig {
@@ -108,7 +130,20 @@ export function mergeConfig(partial: Partial<LylaConfig> | undefined): LylaConfi
       excludedDisplayIds:
         partial.vision?.excludedDisplayIds ?? DEFAULT_CONFIG.vision.excludedDisplayIds,
     },
+    plugins: mergePlugins(partial.plugins),
   };
   merged.llm.model = resolveModelForProvider(merged.llm.provider, merged.llm.model);
   return merged;
+}
+
+export function mergePlugins(partial: Partial<PluginsConfig> | undefined): PluginsConfig {
+  const base = DEFAULT_CONFIG.plugins.emulatorAi;
+  const emulatorAi = partial?.emulatorAi;
+  return {
+    emulatorAi: {
+      ...base,
+      ...emulatorAi,
+      supervision: { ...base.supervision, ...emulatorAi?.supervision },
+    },
+  };
 }

@@ -15,7 +15,11 @@ export const toolPermissionSchema = z.enum([
 
 export interface ToolContext {
   signal?: AbortSignal;
-  confirm: (message: string) => Promise<boolean>;
+  /**
+   * Ask the user. Without required, tools whose permission does not need
+   * confirmation are auto-approved; required always asks.
+   */
+  confirm: (message: string, options?: { required?: boolean }) => Promise<boolean>;
 }
 
 export interface ToolResult {
@@ -30,6 +34,8 @@ export interface ToolDefinition<TInput = unknown> {
   description: string;
   inputSchema: z.ZodType<TInput>;
   permission: PermissionAction;
+  /** Short label for the activity feed, such as "Pausing the game AI". */
+  activityLabel?: string;
   execute: (input: TInput, ctx: ToolContext) => Promise<ToolResult>;
 }
 
@@ -38,6 +44,10 @@ export class ToolRegistry {
 
   register<T>(tool: ToolDefinition<T>): void {
     this.tools.set(tool.name, tool as ToolDefinition<any>);
+  }
+
+  unregister(name: string): void {
+    this.tools.delete(name);
   }
 
   get(name: string): ToolDefinition<any> | undefined {

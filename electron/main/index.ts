@@ -10,8 +10,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LylaAssistant } from '../../core/assistant';
 import { loadConfig, saveConfig } from '../../config/store';
+import { mergePlugins } from '../../config/defaults';
 import { logger } from '../../core/logging';
-import { IPC, type LylaConfig, type UiMode } from '../../shared/types';
+import { IPC, type LylaConfig, type PluginActionResult, type UiMode } from '../../shared/types';
 import { createElectronCaptureProvider } from '../../vision/capture/electron';
 import { preprocessWithElectron } from '../../vision/preprocess/electron';
 import { PrivacyManager } from '../../vision/privacy';
@@ -103,6 +104,12 @@ function wireAssistant(instance: LylaAssistant): void {
   instance.on('stopSpeak', () => {
     mainWindow?.webContents.send(IPC.STOP_SPEAK);
   });
+  instance.on('pluginSnapshot', (payload) => {
+    mainWindow?.webContents.send(IPC.PLUGIN_SNAPSHOT, payload);
+  });
+  instance.on('configChanged', (config) => {
+    saveConfig(config);
+  });
 }
 
 function registerIpc(): void {
@@ -120,6 +127,16 @@ function registerIpc(): void {
       llm: { ...current.llm, ...partial.llm },
       logging: { ...current.logging, ...partial.logging },
       vision: { ...current.vision, ...partial.vision },
+      plugins: mergePlugins({
+        emulatorAi: {
+          ...current.plugins.emulatorAi,
+          ...partial.plugins?.emulatorAi,
+          supervision: {
+            ...current.plugins.emulatorAi.supervision,
+            ...partial.plugins?.emulatorAi?.supervision,
+          },
+        },
+      }),
     });
     assistant?.setConfig(next);
     return next;
@@ -154,6 +171,21 @@ function registerIpc(): void {
   ipcMain.handle(IPC.CONFIRM_RESPONSE, (_event, id: string, accepted: boolean) => {
     assistant?.resolveConfirm(id, accepted);
   });
+
+  ipcMain.handle(IPC.GET_PLUGIN_SNAPSHOT, (_event, id: string) =>
+    typeof id === 'string' ? (assistant?.getPluginSnapshot(id) ?? null) : null,
+  );
+
+  ipcMain.handle(
+    IPC.PLUGIN_ACTION,
+    async (_event, id: string, action: string, args: unknown): Promise<PluginActionResult> => {
+      if (!assistant) return { ok: false, message: 'Assistant is not ready.' };
+      if (typeof id !== 'string' || typeof action !== 'string') {
+        return { ok: false, message: 'Invalid plugin action.' };
+      }
+      return assistant.handlePluginAction(id, action, args);
+    },
+  );
 
   ipcMain.handle(IPC.RUN_COMMAND, async (_event, command: string) => {
     if (!assistant) return;

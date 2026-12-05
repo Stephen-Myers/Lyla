@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AssistantSnapshot,
   AssistantState,
+  EmulatorAiSnapshot,
   LylaConfig,
   UiMode,
 } from '@shared/types';
@@ -12,6 +13,7 @@ import { ChatPanel } from './components/ChatPanel';
 import { SettingsModal } from './components/SettingsModal';
 import { ConfirmBanner } from './components/ConfirmBanner';
 import { VisionPanel } from './components/VisionPanel';
+import { EmulatorAiPanel } from './components/EmulatorAiPanel';
 import { useVoicePlayback } from './hooks/useVoicePlayback';
 
 const emptySnapshot: AssistantSnapshot = {
@@ -32,6 +34,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [confirm, setConfirm] = useState<{ id: string; message: string } | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
+  const [emulatorAi, setEmulatorAi] = useState<EmulatorAiSnapshot | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   useVoicePlayback();
 
@@ -61,11 +64,19 @@ export function App() {
       }),
       api.onState((s) => setState(s)),
       api.onConfirm((payload) => setConfirm(payload)),
+      api.onPluginSnapshot(({ id, snapshot: plugin }) => {
+        if (id === 'emulator-ai') setEmulatorAi(plugin as EmulatorAiSnapshot);
+      }),
     ];
 
     void (async () => {
-      const [cfg, snap] = await Promise.all([api.getConfig(), api.getSnapshot()]);
+      const [cfg, snap, emu] = await Promise.all([
+        api.getConfig(),
+        api.getSnapshot(),
+        api.getPluginSnapshot('emulator-ai').catch(() => null),
+      ]);
       setConfig(cfg);
+      if (emu) setEmulatorAi(emu as EmulatorAiSnapshot);
       if (snap) {
         setSnapshot(snap);
         setState(snap.state);
@@ -129,7 +140,17 @@ export function App() {
               {m}
             </button>
           ))}
-          <button className="icon-btn" type="button" onClick={() => setSettingsOpen(true)}>
+          <button
+            className="icon-btn"
+            type="button"
+            onClick={() => {
+              // Reload first: voice commands can change settings (e.g. supervision mode).
+              void window.lyla
+                ?.getConfig()
+                .then(setConfig)
+                .finally(() => setSettingsOpen(true));
+            }}
+          >
             Settings
           </button>
           <button
@@ -174,8 +195,12 @@ export function App() {
 
         <aside className="panel side-right">
           <div className="panel-header">Activity</div>
-          <div className="panel-body">
+          <div className={`panel-body${emulatorAi?.enabled ? ' activity-compact' : ''}`}>
             <ActivityFeed activities={snapshot.activities} />
+          </div>
+          <div className="panel-header">Emulator AI</div>
+          <div className="panel-body">
+            <EmulatorAiPanel snapshot={emulatorAi} />
           </div>
         </aside>
       </div>

@@ -1,0 +1,195 @@
+# Emulator AI plugin
+
+Emulator AI is a separate Python desktop app. It uses local Ollama models to play GBA games through mGBA, either with one agent or with a team (Observer, Strategist, Coordinator, Executor). With this plugin, LYLA can start, control, watch, and supervise those runs by text or voice. It does not replace any Emulator AI agent.
+
+The plugin talks to Emulator AI's **Lyla Local Plugin API v1**. The authoritative contract is Emulator AI's `docs/LYLA_PLUGIN_API.md`. Every detail LYLA depends on (paths, auth header, limits, error codes) is collected in [`plugins/emulator-ai/endpoints.ts`](../../plugins/emulator-ai/endpoints.ts). If the contract changes, update that file first.
+
+## Install and connect
+
+1. In Emulator AI, enable the integration in the **INTEGRATION** tab, or in `config.toml`:
+
+   ```toml
+   [integration]
+   enabled = true
+   host = "127.0.0.1"
+   port = 8765
+   token = "a-long-random-token"
+   ```
+
+2. Start Emulator AI (`python -m emulator_ai.cli ui`).
+3. In LYLA, open **Settings → Emulator AI**. Turn on **Enable the Emulator AI plugin**, keep the address `http://127.0.0.1:8765`, and paste the same token. Then click **Save**.
+4. The **Emulator AI** panel on the right side should show **connected**.
+
+The plugin is off by default. While it is off, its tools are not offered to the model and it makes no network requests.
+
+## Configuration
+
+Settings are saved with the rest of LYLA's config in `%APPDATA%/lyla/lyla-config.json`, under `plugins.emulatorAi`.
+
+| Setting | Default | Notes |
+|---|---|---|
+| `enabled` | `false` | Master switch |
+| `baseUrl` | `http://127.0.0.1:8765` | Loopback only. Any other host is refused so the token never leaves the machine |
+| `token` | empty | Bearer token. Every endpoint except `/health` needs it |
+| `requestTimeoutMs` | 8000 | Per request |
+| `pollIntervalMs` | 2500 | Status and event polling while connected |
+| `maxReconnectDelayMs` | 30000 | Upper bound for exponential backoff while disconnected |
+| `defaultMode` | `team` | Mode for a new run when neither the user nor the profile picks one |
+| `spokenUpdates` | `important` | `off`, `important` (run start or end, stuck, hints), or `all` (also turn summaries, at most one every 30 s) |
+| `supervision.mode` | `passive` | `passive`, `advisory`, or `autonomous` |
+| `supervision.intervalMs` | 20000 | How often the supervisor reviews the run |
+| `supervision.interventionCooldownMs` | 120000 | Minimum gap between autonomous hints |
+| `supervision.duplicateWindowMs` | 600000 | A hint similar to one sent within this window is not sent again |
+| `supervision.maxModelRequestsPerHour` | 30 | Model and vision calls the supervisor may make per hour |
+| `supervision.maxInterventionsPerHour` | 6 | Autonomous hints per hour |
+| `supervision.useVision` | `true` | Read the game screenshot with the vision model when allowed |
+| `supervision.allowCloudModels` | `false` | Let OpenAI or Anthropic see screenshots and gameplay history |
+
+## Using it
+
+Ask LYLA in the chat, or by voice once speech input exists (see Voice below).
+
+| You say | Tool | What happens |
+|---|---|---|
+| "Start playing Pokémon." | `emulator_ai_start_run` | Matches a saved profile. If FireRed and LeafGreen both match, LYLA asks which one |
+| "Use team mode." | `emulator_ai_set_mode` | Sets the mode for the next run. A running run keeps its mode |
+| "Pause the game." | `emulator_ai_run_control` | Cooperative pause at the next turn boundary |
+| "Continue playing." | `emulator_ai_run_control` | Resumes, or releases the next step in step-through mode |
+| "Next step." | `emulator_ai_run_control` | Releases one step-through turn |
+| "Stop the emulator AI." | `emulator_ai_run_control` | Cancels the active run |
+| "Tell the team to heal before the next battle." | `emulator_ai_send_message` | Queues a Team Message |
+| "What are the agents doing?" / "What progress have you made?" | `emulator_ai_status` | Run state, step, goal, and recent agent activity |
+| "Why is the AI stuck?" | `emulator_ai_diagnose` | Loop warnings, repeated inputs or instructions, errors, pause or step state |
+| "Describe what is happening in the game." | `emulator_ai_describe_game` | Reads the latest screenshot, or falls back to the agents' last observation |
+| "What happened in previous runs?" | `emulator_ai_history` | Recent runs from Emulator AI's history |
+| "Which games can you play?" | `emulator_ai_list_profiles` | Saved profiles |
+| "Switch to advisory supervision." | `emulator_ai_set_supervision` | Autonomous asks you to confirm first |
+| "Send that hint." / "Dismiss that hint." | `emulator_ai_review_suggestion` | Approve or drop an advisory suggestion |
+
+Each tool maps to one validated operation. The model never writes URLs, HTTP requests, or controller input. Request bodies are built from fixed fields and checked against the API limits before they are sent: mode `agent` or `team`, goal up to 4000 characters, message up to 2000, `max_steps` from 1 to 999.
+
+The **Emulator AI** panel has the same controls. It shows connection, run state, the latest screenshot, recent agent activity, a hint box, the supervision selector, and any pending suggestions. Buttons for features that Emulator AI does not advertise in `/capabilities` are hidden.
+
+### Voice
+
+Spoken updates use LYLA's existing text-to-speech (Settings → Voice). They play only when LYLA is idle, so they never interrupt a reply. LYLA has no speech-to-text yet (see the README). Spoken commands will reach these tools once it does, because they go through the same chat pipeline.
+
+### Mock brain
+
+With the **Mock** LLM provider, the phrases in the table above are routed to the right tools offline. Real models pick the tools from their descriptions.
+
+## Supervision modes
+
+The supervisor reviews the active run every `intervalMs`. It reads the run's events and looks for the following:
+
+- the same buttons for 4 or more turns in a row
+- the same team instruction repeated
+- turns that report no change or no progress
+- Emulator AI's own `agent.loop_warning` and `possible_stuck`
+- repeated errors
+
+Each finding is handled once.
+
+| Mode | On a finding |
+|---|---|
+| **Passive** (default) | Tells you. Sends nothing and makes no model calls |
+| **Advisory** | Tells you and drafts a hint. The hint goes out only when you approve it, in the panel or by saying "send that hint" |
+| **Autonomous** | Sends a strategic hint itself, within the cooldown, the hourly limit, and duplicate suppression. Held hints are explained in the panel |
+
+Hints come from the configured model when one is allowed and within budget. Otherwise a plain built-in hint is used. Hints are delivered only for Team runs, because Emulator AI reads them from the Team Message queue. Agent runs are only reported.
+
+LYLA never sends controller input. Any message that reads as button presses, such as `A A B UP` or `{"buttons": [...]}`, is refused, whether you, the model, or the supervisor wrote it. LYLA never calls emulator commands and has no path around Emulator AI's controller validation or the Executor. The API does not offer any of these either.
+
+## Models and privacy
+
+The supervisor and `emulator_ai_describe_game` use LYLA's own provider setting (Mock, Ollama, OpenAI, or Anthropic). Nothing is hard-coded to one provider.
+
+- **Ollama (local):** screenshots and history stay on this machine and are used freely.
+- **OpenAI or Anthropic:** the background supervisor sends no screenshot or gameplay history unless `allowCloudModels` is on. When you ask LYLA to describe the game, it asks before sending that one screenshot. **Keep vision on this machine** (Settings → Vision) also blocks cloud screenshots.
+- **Mock:** no model is used. You get the agents' text observations and the built-in hints.
+
+Screenshot reading uses the vision model when one is available. Without one, LYLA falls back to the agents' latest observation and the run status.
+
+## API expectations
+
+| Method | Path | Used for |
+|---|---|---|
+| GET | `/api/v1/health` | Connection and `api_version` (must be `v1`). No auth |
+| GET | `/api/v1/capabilities` | `modes`, `features`. Calls for missing features are refused before sending |
+| GET | `/api/v1/status` | Run state, emulator, `possible_stuck`, `latest_loop_warning` |
+| GET | `/api/v1/profiles` | Profile matching |
+| GET | `/api/v1/screenshot` | Latest archived PNG (`mime_type`, `image_base64`, `captured_at`) |
+| GET | `/api/v1/history?limit=` | Previous runs |
+| GET | `/api/v1/events?after=&limit=` | Cursor polling |
+| POST | `/api/v1/run/start` | `profile_code`, `mode`, `goal`, `step_through` |
+| POST | `/api/v1/run/stop`, `/pause`, `/resume`, `/step` | Body `{}` |
+| POST | `/api/v1/message` | `{"message": "..."}` |
+
+Envelopes are `{"ok": true, "data": ...}` and `{"ok": false, "error": {"code", "message"}}`. Responses are validated with zod. A response that is not JSON, has the wrong envelope, or is missing required fields is reported as `malformed_response`. It never counts as success.
+
+How events are polled:
+
+1. The first poll is `after=0` and is treated as a baseline. Old events are not announced.
+2. Later polls use `next_cursor`. When `has_more` is set, up to 5 pages are drained in one poll.
+3. When `cursor_expired` is set, the plugin starts again from `after=0` and does not announce the rebuilt history.
+
+How connection problems are handled:
+
+- A network failure or timeout marks the plugin **not reachable** and starts exponential backoff, up to `maxReconnectDelayMs`. On success the plugin reconnects and rediscovers capabilities.
+- A 401 marks it **token rejected**.
+- An `api_version` other than `v1` marks it **incompatible**.
+
+A plugin failure never reaches LYLA's chat loop. The plugin host catches errors from plugin lifecycle calls, snapshots, and actions.
+
+## Testing
+
+```bash
+npm test
+```
+
+`tests/emulator-ai.test.ts` runs against `MockEmulatorAi` ([`plugins/emulator-ai/mock/server.ts`](../../plugins/emulator-ai/mock/server.ts)), an in-memory implementation of the v1 contract. It covers envelopes, bearer auth, strict query and body validation, cursor events, run states, and error codes. The tests cover:
+
+- connection and auth
+- natural-language tool routing
+- run controls
+- message delivery and the controller-input guard
+- screenshot decoding and the privacy gates
+- event monitoring and rebaselining
+- disconnection, recovery, and timeouts
+- unsupported capabilities and modes
+- supervision limits (cooldown, duplicates, hourly caps, model budget, cloud gating)
+- malformed responses
+- an end-to-end chat turn through `LylaAssistant`
+- a real loopback HTTP round trip
+
+### Manual testing without Emulator AI
+
+```bash
+npm run mock:emulator-ai      # serves the mock on http://127.0.0.1:8765, token "test-token"
+npm run dev                   # in another terminal
+```
+
+In Settings → Emulator AI, enable the plugin with token `test-token`. While a run is active, the mock produces a turn every 3 s and periodically falls into an "A, A, A" loop with a loop warning, so you can watch each supervision mode react. Set `EMULATOR_AI_TOKEN` or `EMULATOR_AI_PORT` to change the token or port.
+
+### Against the real Emulator AI
+
+1. Enable the integration in Emulator AI and start it.
+2. Check it is up: `curl.exe http://127.0.0.1:8765/api/v1/health`
+3. Configure LYLA as above, then try the phrases from the table. Use a profile with `step_through` or `dry_run` first if you want to avoid controller input while testing.
+
+## Code map
+
+| File | Role |
+|---|---|
+| `plugins/types.ts`, `plugins/host.ts` | Generic plugin contract and host: tool registration while enabled, error isolation |
+| `plugins/index.ts` | Built-in plugin list. Add future plugins here |
+| `plugins/emulator-ai/endpoints.ts` | All API constants and endpoint mappings |
+| `plugins/emulator-ai/schemas.ts` | Response validation |
+| `plugins/emulator-ai/client.ts` | Typed HTTP client, request validation, error mapping |
+| `plugins/emulator-ai/plugin.ts` | Connection, polling, backoff, events, operations, UI actions |
+| `plugins/emulator-ai/supervisor.ts` | Supervision modes, limits, model and vision use |
+| `plugins/emulator-ai/analysis.ts` | Profile matching, loop detection, hint guards |
+| `plugins/emulator-ai/tools.ts` | LLM tools |
+| `plugins/emulator-ai/mockIntents.ts` | Phrase routing for the Mock brain |
+| `plugins/emulator-ai/mock/` | Mock server and CLI |
+| `src/ui/components/EmulatorAiPanel.tsx` | Panel UI |

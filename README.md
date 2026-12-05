@@ -60,6 +60,10 @@ A vision model is optional. Leave it empty to use the chat model. With Ollama, a
 
 **Keep vision on this machine** blocks OpenAI and Anthropic from receiving screenshots. Password managers and similar apps are excluded from capture. You can also pause vision without changing the rest of the settings.
 
+### Emulator AI (plugin)
+
+LYLA can start, control, and supervise [Emulator AI](docs/plugins/EMULATOR_AI.md), a separate app whose own agents play GBA games. Turn it on in **Settings → Emulator AI**, paste the integration token, then ask "Start playing Pokémon", "Pause the game", or "Why is the AI stuck?". Supervision defaults to passive (watch and report). To try it without Emulator AI, run `npm run mock:emulator-ai`.
+
 ## Things to try
 
 | You say | LYLA does |
@@ -84,6 +88,7 @@ core/              Assistant, personality, memory, permissions, logging
 ai/                Language-model and speech provider abstractions
 vision/            Capture, privacy, display layout, and visual understanding
 tools/             Tools (schema, permission, execute)
+plugins/           Optional integrations (Emulator AI) and the plugin host
 tasks/             Placeholder for later scheduling and automations
 config/            Defaults and persistent settings
 shared/            IPC and shared types

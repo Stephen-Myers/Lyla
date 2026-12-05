@@ -312,6 +312,23 @@ class AnthropicProvider implements LLMProvider {
 }
 
 /**
+ * Extra intent routing for the mock brain, contributed by plugins. A router
+ * only fires when its tools are offered in the request, so a disabled plugin
+ * never changes mock behavior.
+ */
+export type MockIntentRouter = (
+  text: string,
+  availableTools: ReadonlySet<string>,
+) => LlmToolCall | null;
+
+const mockIntentRouters: MockIntentRouter[] = [];
+const routedToolNames = new Set<string>();
+
+export function registerMockIntentRouter(router: MockIntentRouter): void {
+  if (!mockIntentRouters.includes(router)) mockIntentRouters.push(router);
+}
+
+/**
  * Deterministic offline brain so LYLA is usable before API keys are configured.
  * Understands common intents and routes to tools via structured pseudo-tool calls.
  */
@@ -328,6 +345,26 @@ export class MockLlmProvider implements LLMProvider {
       yield* tokens(reply("Always. What do you need?"));
       yield { type: 'done' };
       return;
+    }
+
+    const lastMessage = request.messages[request.messages.length - 1];
+    if (lastMessage?.role === 'tool' && lastMessage.name && routedToolNames.has(lastMessage.name)) {
+      // Plugin tool results are reported as-is, like the generic follow-up below.
+      yield* tokens(reply(lastMessage.content));
+      yield { type: 'done' };
+      return;
+    }
+    if (lastMessage?.role === 'user' && mockIntentRouters.length) {
+      const available = new Set((request.tools ?? []).map((t) => t.name));
+      for (const router of mockIntentRouters) {
+        const call = router(lastUser.trim(), available);
+        if (call) {
+          routedToolNames.add(call.name);
+          yield { type: 'tool_call', toolCall: call };
+          yield { type: 'done' };
+          return;
+        }
+      }
     }
 
     if (/\b(stop|cancel|never mind|nevermind)\b/i.test(lower)) {

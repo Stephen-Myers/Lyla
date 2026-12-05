@@ -4,6 +4,7 @@ import {
   type AssistantSnapshot,
   type AssistantState,
   type LylaConfig,
+  type PluginActionResult,
   type SpeakPayload,
   type StreamChunk,
   type UiMode,
@@ -23,6 +24,9 @@ export interface LylaBridge {
   onConfirm: (cb: (payload: { id: string; message: string }) => void) => () => void;
   onSpeak: (cb: (payload: SpeakPayload) => void) => () => void;
   onStopSpeak: (cb: () => void) => () => void;
+  getPluginSnapshot: (id: string) => Promise<unknown>;
+  pluginAction: (id: string, action: string, args?: unknown) => Promise<PluginActionResult>;
+  onPluginSnapshot: (cb: (payload: { id: string; snapshot: unknown }) => void) => () => void;
 }
 
 const bridge: LylaBridge = {
@@ -63,6 +67,14 @@ const bridge: LylaBridge = {
     const listener = () => cb();
     ipcRenderer.on(IPC.STOP_SPEAK, listener);
     return () => ipcRenderer.removeListener(IPC.STOP_SPEAK, listener);
+  },
+  getPluginSnapshot: (id) => ipcRenderer.invoke(IPC.GET_PLUGIN_SNAPSHOT, id),
+  pluginAction: (id, action, args) => ipcRenderer.invoke(IPC.PLUGIN_ACTION, id, action, args ?? {}),
+  onPluginSnapshot: (cb) => {
+    const listener = (_event: IpcRendererEvent, payload: { id: string; snapshot: unknown }) =>
+      cb(payload);
+    ipcRenderer.on(IPC.PLUGIN_SNAPSHOT, listener);
+    return () => ipcRenderer.removeListener(IPC.PLUGIN_SNAPSHOT, listener);
   },
 };
 

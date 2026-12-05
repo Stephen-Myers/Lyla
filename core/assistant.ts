@@ -29,6 +29,13 @@ import { logger } from './logging';
 import { PrivacyManager } from '../vision/privacy';
 import { ScreenManager } from '../vision/ScreenManager';
 import { UnavailableCaptureProvider } from '../vision/capture/provider';
+import {
+  PluginHost,
+  createDefaultPlugins,
+  type LylaPlugin,
+  type PluginContext,
+  type PluginNotification,
+} from '../plugins';
 
 export interface AssistantEvents {
   stream: (chunk: StreamChunk) => void;
@@ -37,10 +44,15 @@ export interface AssistantEvents {
   confirm: (payload: { id: string; message: string }) => void;
   speak: (payload: SpeakPayload) => void;
   stopSpeak: () => void;
+  pluginSnapshot: (payload: { id: string; snapshot: unknown }) => void;
+  /** A plugin changed its own settings (for example by voice); persist this config. */
+  configChanged: (config: LylaConfig) => void;
 }
 
 export interface AssistantOptions {
   screenManager?: ScreenManager;
+  /** Replace the built-in plugins (tests). */
+  plugins?: (ctx: PluginContext) => LylaPlugin[];
 }
 
 export class LylaAssistant extends EventEmitter<AssistantEvents> {
@@ -58,6 +70,9 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   private pendingConfirms = new Map<string, (ok: boolean) => void>();
   private telemetryTimer: NodeJS.Timeout | null = null;
   private screens: ScreenManager;
+  private plugins: PluginHost;
+  private pluginSnapshotTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private pendingAnnouncements: PluginNotification[] = [];
 
   constructor(config: LylaConfig, options: AssistantOptions = {}) {
     super();
@@ -81,12 +96,79 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     this.screens.on('WindowChanged', () => this.emitSnapshot());
     this.screens.on('VisionAnalysisStarted', () => this.emitSnapshot());
     this.screens.on('VisionAnalysisCompleted', () => this.emitSnapshot());
+    const pluginCtx = this.createPluginContext();
+    const plugins = options.plugins
+      ? options.plugins(pluginCtx)
+      : createDefaultPlugins(config, pluginCtx, {
+          persistEmulatorAi: (emulatorAi) => {
+            this.config = { ...this.config, plugins: { ...this.config.plugins, emulatorAi } };
+            this.emit('configChanged', this.config);
+          },
+        });
+    this.plugins = new PluginHost(this.tools, plugins);
     logger.configure(config.logging);
+  }
+
+  private createPluginContext(): PluginContext {
+    return {
+      getLlmConfig: () => this.config.llm,
+      getVisionConfig: () => this.config.vision,
+      createLlm: () => createLlmProvider(this.config.llm),
+      createVision: () => createVisionProvider(this.config.llm, this.config.vision),
+      notify: (notification) => this.announce(notification),
+      snapshotChanged: () => {
+        for (const plugin of this.plugins?.list() ?? []) this.schedulePluginSnapshot(plugin.id);
+      },
+    };
+  }
+
+  private schedulePluginSnapshot(id: string): void {
+    if (this.pluginSnapshotTimers.has(id)) return;
+    this.pluginSnapshotTimers.set(
+      id,
+      setTimeout(() => {
+        this.pluginSnapshotTimers.delete(id);
+        this.emit('pluginSnapshot', { id, snapshot: this.plugins.getSnapshot(id) });
+      }, 150),
+    );
+  }
+
+  getPluginSnapshot(id: string): unknown {
+    return this.plugins.getSnapshot(id);
+  }
+
+  handlePluginAction(id: string, action: string, args: unknown) {
+    return this.plugins.handleAction(id, action, args);
+  }
+
+  /**
+   * A plugin has news for the user. It goes into the conversation and is
+   * spoken only when nothing else is going on, so it never interrupts a reply.
+   */
+  announce(notification: PluginNotification): void {
+    if (this.abort) {
+      // A reply is in progress. Inserting now could separate a tool call from its
+      // result in the model history, so hold it until the reply finishes.
+      this.pendingAnnouncements.push(notification);
+      return;
+    }
+    this.messages.push({
+      id: nanoid(),
+      role: 'assistant',
+      content: notification.text,
+      timestamp: Date.now(),
+      status: 'complete',
+    });
+    this.emitSnapshot();
+    if (notification.speak && !this.abort && this.state === 'idle') {
+      void this.speak(notification.text);
+    }
   }
 
   start(): void {
     logger.info('assistant', 'LYLA online');
     this.screens.start();
+    this.plugins.start();
     void this.refreshTelemetry();
     this.telemetryTimer = setInterval(() => {
       void this.refreshTelemetry();
@@ -96,6 +178,9 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   stopServices(): void {
     if (this.telemetryTimer) clearInterval(this.telemetryTimer);
     this.screens.stop();
+    this.plugins.stop();
+    for (const timer of this.pluginSnapshotTimers.values()) clearTimeout(timer);
+    this.pluginSnapshotTimers.clear();
     this.abortActive('Assistant shutting down');
   }
 
@@ -110,6 +195,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     this.permissions.update(config.permissions);
     this.screens.setConfig(config.vision);
     this.screens.setVision(createVisionProvider(config.llm, config.vision));
+    this.plugins.configure(config);
     logger.configure(config.logging);
     this.emitSnapshot();
   }
@@ -256,6 +342,11 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       this.emit('stream', { type: 'done', messageId: doneId });
       this.emitSnapshot();
       if (this.abort === abort) this.abort = null;
+      if (!this.abort && this.pendingAnnouncements.length) {
+        const queued = this.pendingAnnouncements.splice(0);
+        // Already-spoken reply takes priority; queued updates go to the chat only.
+        for (const n of queued) this.announce({ ...n, speak: false });
+      }
     }
   }
 
@@ -334,6 +425,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
         'Pass the user\'s question to the capture tool when they want something on screen explained.',
         'When a visual context is present, you have looked at the screen. Answer from it. Do not say you cannot see the screen.',
         'Do not invent text that was not in that context. Do not claim you researched the web unless a search tool ran.',
+        ...this.plugins.promptHints(),
         visual
           ? `\nLatest visual context (what you last saw):\n${formatVisualContextForPrompt(visual)}`
           : '',
@@ -463,7 +555,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     const activity: ToolActivity = {
       id: call.id,
       name: call.name,
-      description: humanizeTool(call.name),
+      description: tool?.activityLabel ?? humanizeTool(call.name),
       status: 'running',
       startedAt: Date.now(),
     };
@@ -512,10 +604,8 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     try {
       const result = await tool.execute(parsed.data, {
         signal,
-        confirm: async (message) => {
-          if (!decision.requiresConfirmation && tool.permission !== 'file_modify') {
-            // memory tools still ask when permission is confirm
-          }
+        confirm: async (message, options) => {
+          if (options?.required) return this.askConfirm(message);
           if (!decision.requiresConfirmation && !/remember|forget/i.test(message)) {
             return true;
           }
