@@ -1,0 +1,137 @@
+/* Emulator AI plugin panel */
+.emu-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  font-size: 0.82rem;
+}
+
+.emu-conn {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  background: rgba(4, 10, 20, 0.4);
+}
+
+.emu-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--text-dim);
+}
+
+.emu-conn-connected .emu-dot { background: var(--teal); box-shadow: 0 0 8px var(--teal); }
+.emu-conn-connecting .emu-dot { background: var(--cyan); }
+.emu-conn-disconnected .emu-dot,
+.emu-conn-incompatible .emu-dot,
+.emu-conn-unauthorized .emu-dot { background: var(--rose); }
+
+.emu-sub {
+  color: var(--text-dim);
+  font-size: 0.74rem;
+  overflow-wrap: anywhere;
+}
+
+.emu-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.emu-row select,
+.emu-row input {
+  flex: 1 1 7rem;
+  min-width: 0;
+  background: rgba(4, 10, 20, 0.6);
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  color: var(--text);
+  padding: 0.35rem 0.5rem;
+  font: inherit;
+}
+
+.emu-panel button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.emu-warn {
+  color: var(--amber);
+  border-left: 2px solid var(--amber);
+  padding-left: 0.5rem;
+}
+
+.emu-shot {
+  margin: 0;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #000;
+}
+
+.emu-shot img {
+  display: block;
+  width: 100%;
+  image-rendering: pixelated;
+}
+
+.emu-shot figcaption {
+  font-size: 0.7rem;
+  color: var(--text-dim);
+  padding: 0.2rem 0.4rem;
+}
+
+.emu-suggestion {
+  border: 1px solid rgba(255, 200, 87, 0.4);
+  border-radius: 8px;
+  padding: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.emu-feedback {
+  color: var(--teal);
+  font-size: 0.76rem;
+}
+
+.emu-feedback.error {
+  color: var(--rose);
+}
+
+.emu-events {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+.emu-event {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.3rem 0.45rem;
+  border-radius: 6px;
+  background: rgba(4, 10, 20, 0.35);
+}
+
+.emu-event-type {
+  font-size: 0.68rem;
+  color: var(--cyan);
+  letter-spacing: 0.04em;
+}
+
+.emu-event.level-warning .emu-event-type { color: var(--amber); }
+.emu-event.level-error .emu-event-type { color: var(--rose); }
+
+
+.emu-events {
+  max-height: none;
+  overflow-y: visible;
+}

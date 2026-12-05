@@ -4,20 +4,23 @@ import type { LlmConfig, LylaConfig, PluginActionResult } from '../shared/types'
 import { MockLlmProvider, type LLMProvider, type LlmCompletionRequest, type LlmStreamEvent } from '../ai/llm/provider';
 import type { VisionProvider, VisionAnalysisRequest } from '../vision/understand/provider';
 import { ToolRegistry, type ToolContext } from '../tools/types';
-import { PluginHost } from '../plugins/host';
-import type { PluginContext, PluginNotification } from '../plugins/types';
-import { EmulatorAiPlugin } from '../plugins/emulator-ai/plugin';
-import { EmulatorAiClient, EmulatorAiError, validateRunStart } from '../plugins/emulator-ai/client';
-import { MockEmulatorAi, PNG_1X1_BASE64 } from '../plugins/emulator-ai/mock/server';
+import { PluginHost } from '../core/plugins/host';
+import type { PluginSource } from '../core/plugins/store';
+import type { PluginContext, PluginNotification } from '../plugin-sdk';
+import { EmulatorAiPlugin } from '../plugins/emulator-ai/src/plugin';
+import { DEFAULT_SETTINGS } from '../plugins/emulator-ai/src/settings';
+import type { EmulatorAiSettings } from '../plugins/emulator-ai/src/types';
+import { EmulatorAiClient, EmulatorAiError, validateRunStart } from '../plugins/emulator-ai/src/client';
+import { MockEmulatorAi, PNG_1X1_BASE64 } from '../plugins/emulator-ai/src/mock/server';
 import {
   digestEvents,
   looksLikeRawControllerInput,
   matchProfile,
   messageSimilarity,
-} from '../plugins/emulator-ai/analysis';
-import { emulatorAiMockRouter } from '../plugins/emulator-ai/mockIntents';
+} from '../plugins/emulator-ai/src/analysis';
+import { emulatorAiMockRouter } from '../plugins/emulator-ai/src/mockIntents';
 import { registerMockIntentRouter } from '../ai/llm/provider';
-import { buildUrl, ENDPOINTS, isLoopbackUrl } from '../plugins/emulator-ai/endpoints';
+import { buildUrl, ENDPOINTS, isLoopbackUrl } from '../plugins/emulator-ai/src/endpoints';
 
 // ---------- Harness ----------
 
@@ -70,8 +73,8 @@ interface Harness {
 function harness(
   overrides: {
     llm?: Partial<LlmConfig>;
-    emulator?: Partial<LylaConfig['plugins']['emulatorAi']>;
-    supervision?: Partial<LylaConfig['plugins']['emulatorAi']['supervision']>;
+    emulator?: Partial<EmulatorAiSettings>;
+    supervision?: Partial<EmulatorAiSettings['supervision']>;
     mock?: ConstructorParameters<typeof MockEmulatorAi>[0];
     llmReply?: string;
   } = {},
@@ -81,34 +84,37 @@ function harness(
   const config = mergeConfig({
     ...base,
     llm: { ...base.llm, provider: 'ollama', model: 'llama3.2', ...overrides.llm },
-    plugins: {
-      emulatorAi: {
-        ...base.plugins.emulatorAi,
-        enabled: true,
-        token: 'test-token',
-        ...overrides.emulator,
-        supervision: { ...base.plugins.emulatorAi.supervision, ...overrides.supervision },
-      },
-    },
   });
+  const settings: EmulatorAiSettings = {
+    ...DEFAULT_SETTINGS,
+    token: 'test-token',
+    ...overrides.emulator,
+    supervision: { ...DEFAULT_SETTINGS.supervision, ...overrides.supervision },
+  };
   const notifications: PluginNotification[] = [];
   const llm = new ScriptedLlm(overrides.llmReply ?? 'Open the menu with START and check the bag.');
   const vision = new FakeVision();
   const clock = { now: 1_000_000 };
   const persisted: unknown[] = [];
+  const quiet = () => {};
   const ctx: PluginContext = {
+    pluginId: 'emulator-ai',
+    apiVersion: 1,
+    logger: { debug: quiet, info: quiet, warn: quiet, error: quiet },
+    getSettings: () => structuredClone(settings),
+    saveSettings: (next) => persisted.push(next),
     getLlmConfig: () => config.llm,
     getVisionConfig: () => config.vision,
     createLlm: () => llm,
     createVision: () => vision,
     notify: (n) => notifications.push(n),
-    snapshotChanged: () => {},
+    snapshotChanged: quiet,
+    registerMockIntentRouter: registerMockIntentRouter,
   };
-  const plugin = new EmulatorAiPlugin(config, ctx, {
+  const plugin = new EmulatorAiPlugin(ctx, {
     fetch: mock.fetch,
     autoTimers: false,
     now: () => clock.now,
-    persist: (c) => persisted.push(c),
   });
   return { mock, plugin, notifications, llm, vision, ctx, clock, config, persisted };
 }
@@ -198,16 +204,6 @@ describe('connection and authentication', () => {
     await h.plugin.pollOnce();
     expect(h.plugin.getSnapshot().connection).toBe('incompatible');
   });
-
-  it('stays quiet and disabled when the plugin is off', async () => {
-    const h = harness({ emulator: { enabled: false } });
-    await h.plugin.pollOnce();
-    expect(h.plugin.getSnapshot().connection).toBe('disabled');
-    expect(h.mock.requests).toHaveLength(0);
-    const result = await runTool(h, 'emulator_ai_status', {});
-    expect(result.ok).toBe(false);
-    expect(result.error).toMatch(/turned off/i);
-  });
 });
 
 // ---------- Disconnection and recovery ----------
@@ -250,7 +246,8 @@ describe('disconnection and recovery', () => {
     const h = harness();
     h.mock.offline = true;
     const registry = new ToolRegistry();
-    const host = new PluginHost(registry, [h.plugin]);
+    const host = new PluginHost(registry);
+    host.add(h.plugin);
     expect(() => host.start()).not.toThrow();
     const result: PluginActionResult = await host.handleAction('emulator-ai', 'pause', {});
     expect(result.ok).toBe(false);
@@ -736,12 +733,13 @@ describe('natural language tool invocation', () => {
     }
   });
 
-  it('PluginHost offers the tools only while the plugin is enabled', () => {
+  it('PluginHost offers the tools only while the plugin is active', () => {
     const on = harness();
     const registry = new ToolRegistry();
-    const host = new PluginHost(registry, [on.plugin]);
+    const host = new PluginHost(registry);
+    host.add(on.plugin);
     expect(registry.get('emulator_ai_status')).toBeDefined();
-    host.configure(mergeConfig({ ...on.config, plugins: { emulatorAi: { ...on.config.plugins.emulatorAi, enabled: false } } }));
+    host.remove(on.plugin.id);
     expect(registry.get('emulator_ai_status')).toBeUndefined();
     expect(registry.get('get_system_status')).toBeUndefined();
   });
@@ -798,14 +796,29 @@ describe('assistant integration', () => {
     const base = structuredClone(DEFAULT_CONFIG);
     const config = mergeConfig({
       ...base,
-      plugins: { emulatorAi: { ...base.plugins.emulatorAi, enabled: true, token: 'test-token' } },
+      plugins: { 'emulator-ai': { enabled: true, settings: { token: 'test-token' } } },
     });
-    const assistant = new LylaAssistant(config, {
-      plugins: (ctx) => {
-        registerMockIntentRouter(emulatorAiMockRouter);
-        return [new EmulatorAiPlugin(config, ctx, { fetch: mock.fetch, autoTimers: false })];
-      },
-    });
+    const source: PluginSource = {
+      scan: () => [
+        {
+          id: 'emulator-ai',
+          dir: '',
+          removable: false,
+          error: null,
+          manifest: { id: 'emulator-ai', name: 'Emulator AI', version: '1.0.0', description: '', lylaApi: 1, main: 'main.js' },
+        },
+      ],
+      load: async () => ({
+        activate: (ctx) => {
+          ctx.registerMockIntentRouter(emulatorAiMockRouter);
+          return new EmulatorAiPlugin(ctx, { fetch: mock.fetch, autoTimers: false });
+        },
+      }),
+      resolveFile: () => null,
+    };
+    const assistant = new LylaAssistant(config, { pluginSource: source });
+    await assistant.syncPlugins();
+    expect(assistant.listPlugins().find((p) => p.id === 'emulator-ai')).toMatchObject({ installed: true, active: true });
     await assistant.handlePluginAction('emulator-ai', 'refresh', {});
     await assistant.handlePluginAction('emulator-ai', 'start', { profileCode: 'BPRE' });
     expect(mock.run?.state).toBe('running');

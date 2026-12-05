@@ -1,13 +1,6 @@
 import { nanoid } from 'nanoid';
-import type {
-  EmulatorAiSuggestion,
-  EmulatorAiSupervisionConfig,
-  LlmProviderId,
-  SupervisionMode,
-} from '../../shared/types';
-import type { PreparedImage } from '../../vision/context';
-import { logger } from '../../core/logging';
-import type { PluginContext } from '../types';
+import type { LlmProviderId, PluginContext, PreparedImage } from '../../../plugin-sdk';
+import type { EmulatorAiSuggestion, EmulatorAiSupervisionConfig, SupervisionMode } from './types';
 import {
   SlidingWindowLimiter,
   digestEvents,
@@ -193,7 +186,7 @@ export class Supervisor {
       const blocked = this.interventionBlock(hint);
       if (blocked) {
         this.note = blocked;
-        logger.info('emulator-ai', 'Supervisor intervention held', { reason: blocked });
+        this.deps.ctx.logger.info('Supervisor intervention held', { reason: blocked });
         this.deps.changed();
         return { reviewed: true, findings: fresh, digest, action: 'blocked', hint, blockedBy: blocked };
       }
@@ -204,7 +197,7 @@ export class Supervisor {
       return { reviewed: true, findings: fresh, digest, action: 'sent', hint };
     } catch (error) {
       this.note = `Review failed: ${error instanceof Error ? error.message : String(error)}`;
-      logger.warn('emulator-ai', 'Supervisor review failed', error);
+      this.deps.ctx.logger.warn('Supervisor review failed', error);
       this.deps.changed();
       return { reviewed: true, reason: this.note, findings: [], digest: null, action: 'none' };
     } finally {
@@ -439,7 +432,7 @@ export async function describeScreenshot(ctx: PluginContext, shot: Screenshot, q
     if (result.source !== 'model') return '';
     return truncate(result.reading.summary || result.reading.visibleText.join(' '), 600);
   } catch (error) {
-    logger.warn('emulator-ai', 'Screenshot reading failed', error);
+    ctx.logger.warn('Screenshot reading failed', error);
     return '';
   }
 }

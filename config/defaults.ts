@@ -1,4 +1,4 @@
-import type { LylaConfig, PluginsConfig } from '../shared/types';
+import type { LylaConfig, PluginConfigEntry } from '../shared/types';
 import { resolveModelForProvider } from './llmDefaults';
 
 export const CONFIG_VERSION = 1;
@@ -75,28 +75,7 @@ export const DEFAULT_CONFIG: LylaConfig = {
     excludedApplications: [],
     excludedDisplayIds: [],
   },
-  plugins: {
-    emulatorAi: {
-      enabled: false,
-      baseUrl: 'http://127.0.0.1:8765',
-      token: '',
-      requestTimeoutMs: 8000,
-      pollIntervalMs: 2500,
-      maxReconnectDelayMs: 30000,
-      defaultMode: 'team',
-      spokenUpdates: 'important',
-      supervision: {
-        mode: 'passive',
-        intervalMs: 20000,
-        interventionCooldownMs: 120000,
-        duplicateWindowMs: 600000,
-        maxModelRequestsPerHour: 30,
-        maxInterventionsPerHour: 6,
-        useVision: true,
-        allowCloudModels: false,
-      },
-    },
-  },
+  plugins: {},
 };
 
 export function mergeConfig(partial: Partial<LylaConfig> | undefined): LylaConfig {
@@ -136,14 +115,24 @@ export function mergeConfig(partial: Partial<LylaConfig> | undefined): LylaConfi
   return merged;
 }
 
-export function mergePlugins(partial: Partial<PluginsConfig> | undefined): PluginsConfig {
-  const base = DEFAULT_CONFIG.plugins.emulatorAi;
-  const emulatorAi = partial?.emulatorAi;
-  return {
-    emulatorAi: {
-      ...base,
-      ...emulatorAi,
-      supervision: { ...base.supervision, ...emulatorAi?.supervision },
-    },
-  };
+/**
+ * Normalize stored plugin entries. Also migrates the pre-plugin-system
+ * `plugins.emulatorAi` block into the `emulator-ai` entry.
+ */
+export function mergePlugins(partial: unknown): Record<string, PluginConfigEntry> {
+  const out: Record<string, PluginConfigEntry> = {};
+  if (!partial || typeof partial !== 'object') return out;
+  for (const [key, value] of Object.entries(partial as Record<string, unknown>)) {
+    if (!value || typeof value !== 'object') continue;
+    const v = value as Record<string, unknown>;
+    if (key === 'emulatorAi' && !('settings' in v)) {
+      const { enabled, ...settings } = v;
+      if (!out['emulator-ai']) out['emulator-ai'] = { enabled: enabled === true, settings };
+      continue;
+    }
+    if (!/^[a-z0-9][a-z0-9-]{1,48}$/.test(key)) continue;
+    const settings = v.settings && typeof v.settings === 'object' && !Array.isArray(v.settings) ? v.settings : {};
+    out[key] = { enabled: v.enabled === true, settings: settings as Record<string, unknown> };
+  }
+  return out;
 }

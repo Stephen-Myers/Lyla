@@ -29,13 +29,13 @@ import { logger } from './logging';
 import { PrivacyManager } from '../vision/privacy';
 import { ScreenManager } from '../vision/ScreenManager';
 import { UnavailableCaptureProvider } from '../vision/capture/provider';
-import {
-  PluginHost,
-  createDefaultPlugins,
-  type LylaPlugin,
-  type PluginContext,
-  type PluginNotification,
-} from '../plugins';
+import { registerMockIntentRouter } from '../ai/llm/provider';
+import type { PluginContext, PluginNotification } from '../plugin-sdk';
+import { PLUGIN_API_VERSION } from '../plugin-sdk/manifest';
+import { PluginHost } from './plugins/host';
+import { PluginManager } from './plugins/manager';
+import type { PluginSource } from './plugins/store';
+import type { PluginConfigEntry, PluginInfo } from '../shared/types';
 
 export interface AssistantEvents {
   stream: (chunk: StreamChunk) => void;
@@ -45,14 +45,18 @@ export interface AssistantEvents {
   speak: (payload: SpeakPayload) => void;
   stopSpeak: () => void;
   pluginSnapshot: (payload: { id: string; snapshot: unknown }) => void;
-  /** A plugin changed its own settings (for example by voice); persist this config. */
+  /** Plugin state or settings changed outside the Settings dialog; persist this config. */
   configChanged: (config: LylaConfig) => void;
+  /** Installed/enabled/active plugins changed. */
+  pluginsChanged: (plugins: PluginInfo[]) => void;
 }
 
 export interface AssistantOptions {
   screenManager?: ScreenManager;
-  /** Replace the built-in plugins (tests). */
-  plugins?: (ctx: PluginContext) => LylaPlugin[];
+  /** Where installed plugins are found and loaded. Without one, no plugins run. */
+  pluginSource?: PluginSource;
+  /** URL the renderer imports a plugin's renderer.js from. */
+  pluginRendererUrl?: (id: string, file: string, version: string) => string | null;
 }
 
 export class LylaAssistant extends EventEmitter<AssistantEvents> {
@@ -71,6 +75,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   private telemetryTimer: NodeJS.Timeout | null = null;
   private screens: ScreenManager;
   private plugins: PluginHost;
+  private pluginManager: PluginManager;
   private pluginSnapshotTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private pendingAnnouncements: PluginNotification[] = [];
 
@@ -96,30 +101,58 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     this.screens.on('WindowChanged', () => this.emitSnapshot());
     this.screens.on('VisionAnalysisStarted', () => this.emitSnapshot());
     this.screens.on('VisionAnalysisCompleted', () => this.emitSnapshot());
-    const pluginCtx = this.createPluginContext();
-    const plugins = options.plugins
-      ? options.plugins(pluginCtx)
-      : createDefaultPlugins(config, pluginCtx, {
-          persistEmulatorAi: (emulatorAi) => {
-            this.config = { ...this.config, plugins: { ...this.config.plugins, emulatorAi } };
-            this.emit('configChanged', this.config);
-          },
-        });
-    this.plugins = new PluginHost(this.tools, plugins);
+    this.plugins = new PluginHost(this.tools);
+    this.pluginManager = new PluginManager({
+      host: this.plugins,
+      source: options.pluginSource ?? null,
+      getEntries: () => this.config.plugins,
+      setEntry: (id, entry) => this.setPluginEntry(id, entry),
+      makeContext: (id) => this.createPluginContext(id),
+      rendererUrl: (id, file, version) => options.pluginRendererUrl?.(id, file, version) ?? null,
+      changed: () => this.emit('pluginsChanged', this.pluginManager.list()),
+    });
     logger.configure(config.logging);
   }
 
-  private createPluginContext(): PluginContext {
+  private setPluginEntry(id: string, entry: PluginConfigEntry): void {
+    this.config = { ...this.config, plugins: { ...this.config.plugins, [id]: entry } };
+    this.emit('configChanged', this.config);
+  }
+
+  private createPluginContext(id: string): PluginContext {
+    const log = (level: 'debug' | 'info' | 'warn' | 'error') => (message: string, data?: unknown) =>
+      logger[level](`plugin:${id}`, message, data);
     return {
+      pluginId: id,
+      apiVersion: PLUGIN_API_VERSION,
+      logger: { debug: log('debug'), info: log('info'), warn: log('warn'), error: log('error') },
+      getSettings: () => structuredClone(this.config.plugins[id]?.settings ?? {}),
+      saveSettings: (settings) => {
+        const current = this.config.plugins[id] ?? { enabled: true, settings: {} };
+        const next = settings && typeof settings === 'object' && !Array.isArray(settings) ? settings : {};
+        this.setPluginEntry(id, { ...current, settings: structuredClone(next) as Record<string, unknown> });
+      },
       getLlmConfig: () => this.config.llm,
       getVisionConfig: () => this.config.vision,
       createLlm: () => createLlmProvider(this.config.llm),
       createVision: () => createVisionProvider(this.config.llm, this.config.vision),
-      notify: (notification) => this.announce(notification),
-      snapshotChanged: () => {
-        for (const plugin of this.plugins?.list() ?? []) this.schedulePluginSnapshot(plugin.id);
-      },
+      notify: (notification) => this.announce({ ...notification, pluginId: id }),
+      snapshotChanged: () => this.schedulePluginSnapshot(id),
+      registerMockIntentRouter: (router) => registerMockIntentRouter(router),
     };
+  }
+
+  /** Load the plugins the user has turned on. */
+  syncPlugins(): Promise<void> {
+    return this.pluginManager.sync();
+  }
+
+  listPlugins(): PluginInfo[] {
+    return this.pluginManager.list();
+  }
+
+  setPluginEnabled(id: string, enabled: boolean): Promise<PluginInfo[]> {
+    return this.pluginManager.setEnabled(id, enabled);
   }
 
   private schedulePluginSnapshot(id: string): void {
@@ -169,6 +202,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     logger.info('assistant', 'LYLA online');
     this.screens.start();
     this.plugins.start();
+    void this.pluginManager.sync();
     void this.refreshTelemetry();
     this.telemetryTimer = setInterval(() => {
       void this.refreshTelemetry();
@@ -189,14 +223,24 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   }
 
   setConfig(config: LylaConfig): void {
+    const previous = this.config.plugins;
     this.config = config;
     this.llm = createLlmProvider(config.llm);
     this.voice = createVoiceProvider(config.voice);
     this.permissions.update(config.permissions);
     this.screens.setConfig(config.vision);
     this.screens.setVision(createVisionProvider(config.llm, config.vision));
-    this.plugins.configure(config);
     logger.configure(config.logging);
+    let enabledChanged = false;
+    for (const id of new Set([...Object.keys(previous), ...Object.keys(config.plugins)])) {
+      const before = previous[id];
+      const after = config.plugins[id];
+      if (Boolean(before?.enabled) !== Boolean(after?.enabled)) enabledChanged = true;
+      if (JSON.stringify(before?.settings ?? {}) !== JSON.stringify(after?.settings ?? {})) {
+        this.plugins.settingsChanged(id);
+      }
+    }
+    if (enabledChanged) void this.pluginManager.sync();
     this.emitSnapshot();
   }
 

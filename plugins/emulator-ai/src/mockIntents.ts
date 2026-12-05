@@ -1,4 +1,4 @@
-import type { LlmToolCall, MockIntentRouter } from '../../ai/llm/provider';
+import type { LlmToolCall, MockIntentRouter } from '../../../plugin-sdk';
 
 /**
  * Lets Lyla's offline mock brain understand common Emulator AI requests, so

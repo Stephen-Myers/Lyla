@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ToolDefinition, ToolResult } from '../../tools/types';
+import type { ToolDefinition, ToolResult } from '../../../plugin-sdk';
 import { FIELD_LIMITS } from './endpoints';
 import { truncate } from './analysis';
 import { ClarificationNeeded, friendlyError } from './errors';

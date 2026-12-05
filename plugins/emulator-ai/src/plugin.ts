@@ -1,16 +1,12 @@
+import type { LylaPlugin, PluginActionResult, PluginContext, ToolDefinition } from '../../../plugin-sdk';
 import type {
   EmulatorAiConfig,
   EmulatorAiSnapshot,
   EmulatorConnectionState,
   EmulatorRunMode,
-  LylaConfig,
-  PluginActionResult,
   SupervisionMode,
-} from '../../shared/types';
-import { mergePlugins } from '../../config/defaults';
-import { logger } from '../../core/logging';
-import type { LylaPlugin, PluginContext } from '../types';
-import type { ToolDefinition } from '../../tools/types';
+} from './types';
+import { configFromSettings, settingsFromConfig } from './settings';
 import { EmulatorAiClient, EmulatorAiError, type FetchLike } from './client';
 import { ACTIVE_RUN_STATES, CLIENT_ERROR_CODES, ERROR_CODES, SUPPORTED_API_VERSION } from './endpoints';
 import {
@@ -38,8 +34,6 @@ export interface EmulatorAiPluginOptions {
   now?: () => number;
   /** Turn off timers in tests; drive with pollOnce() and supervisor.review(). */
   autoTimers?: boolean;
-  /** Persist plugin config changes made by voice/chat (for example supervision mode). */
-  persist?: (config: EmulatorAiConfig) => void;
 }
 
 export type RunControlAction = 'pause' | 'resume' | 'stop' | 'step' | 'continue';
@@ -79,11 +73,10 @@ export class EmulatorAiPlugin implements LylaPlugin<EmulatorAiSnapshot> {
   private updatedAt = 0;
 
   constructor(
-    lylaConfig: LylaConfig,
     private ctx: PluginContext,
     private options: EmulatorAiPluginOptions = {},
   ) {
-    this.config = mergePlugins(lylaConfig.plugins).emulatorAi;
+    this.config = configFromSettings(ctx.getSettings());
     this.preferredMode = this.config.defaultMode;
     this.client = new EmulatorAiClient({
       baseUrl: this.config.baseUrl,
@@ -159,8 +152,9 @@ export class EmulatorAiPlugin implements LylaPlugin<EmulatorAiSnapshot> {
     this.superTimer = null;
   }
 
-  configure(lylaConfig: LylaConfig): void {
-    const next = mergePlugins(lylaConfig.plugins).emulatorAi;
+  /** LYLA saved new settings for this plugin. */
+  settingsChanged(): void {
+    const next = configFromSettings(this.ctx.getSettings());
     const prev = this.config;
     this.config = next;
     if (prev.defaultMode !== next.defaultMode) {
@@ -404,7 +398,7 @@ export class EmulatorAiPlugin implements LylaPlugin<EmulatorAiSnapshot> {
     const wasDown = this.failures > 0;
     this.failures = 0;
     this.setConnection('connected', null);
-    logger.info('emulator-ai', 'Connected', {
+    this.ctx.logger.info('Connected', {
       api: health.api_version,
       app: health.application_version,
     });
@@ -431,7 +425,7 @@ export class EmulatorAiPlugin implements LylaPlugin<EmulatorAiSnapshot> {
     } else {
       this.setConnection('disconnected', error instanceof Error ? error.message : String(error));
     }
-    logger.warn('emulator-ai', 'Poll failed', {
+    this.ctx.logger.warn('Poll failed', {
       error: error instanceof Error ? error.message : String(error),
       failures: this.failures,
     });
@@ -526,7 +520,7 @@ export class EmulatorAiPlugin implements LylaPlugin<EmulatorAiSnapshot> {
     } catch (error) {
       if (error instanceof EmulatorAiError && error.code === ERROR_CODES.screenshotNotFound) return null;
       if (force) throw error;
-      logger.debug('emulator-ai', 'Screenshot refresh failed', error);
+      this.ctx.logger.debug('Screenshot refresh failed', error);
       return this.screenshot;
     }
   }
@@ -701,7 +695,7 @@ export class EmulatorAiPlugin implements LylaPlugin<EmulatorAiSnapshot> {
 
   setSupervisionMode(mode: SupervisionMode): string {
     this.config = { ...this.config, supervision: { ...this.config.supervision, mode } };
-    this.options.persist?.(this.config);
+    this.ctx.saveSettings(settingsFromConfig(this.config));
     this.changed();
     const detail = {
       passive: 'I will watch and report without intervening.',

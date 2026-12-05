@@ -1,18 +1,22 @@
 import {
   app,
   BrowserWindow,
+  dialog,
   ipcMain,
   globalShortcut,
+  net,
+  protocol,
   shell,
 } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { LylaAssistant } from '../../core/assistant';
 import { loadConfig, saveConfig } from '../../config/store';
 import { mergePlugins } from '../../config/defaults';
 import { logger } from '../../core/logging';
-import { IPC, type LylaConfig, type PluginActionResult, type UiMode } from '../../shared/types';
+import { IPC, type LylaConfig, type PluginActionResult, type PluginInfo, type UiMode } from '../../shared/types';
+import { PluginInstallError, PluginStore } from '../../core/plugins/store';
 import { createElectronCaptureProvider } from '../../vision/capture/electron';
 import { preprocessWithElectron } from '../../vision/preprocess/electron';
 import { PrivacyManager } from '../../vision/privacy';
@@ -24,6 +28,38 @@ let mainWindow: BrowserWindow | null = null;
 let assistant: LylaAssistant | null = null;
 
 const isDev = !app.isPackaged;
+let pluginStore: PluginStore | null = null;
+
+/** Plugin UI code is served to the renderer from this scheme, never from arbitrary files. */
+const PLUGIN_SCHEME = 'lyla-plugin';
+protocol.registerSchemesAsPrivileged([
+  { scheme: PLUGIN_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+]);
+
+function registerPluginProtocol(store: PluginStore): void {
+  protocol.handle(PLUGIN_SCHEME, async (request) => {
+    const url = new URL(request.url);
+    const file = store.resolveFile(url.hostname, decodeURIComponent(url.pathname.replace(/^\/+/, '')));
+    if (!file) return new Response('Not found', { status: 404 });
+    const response = await net.fetch(pathToFileURL(file).href);
+    const headers = new Headers(response.headers);
+    headers.set('Access-Control-Allow-Origin', '*');
+    headers.set('Cache-Control', 'no-store');
+    if (file.endsWith('.js') || file.endsWith('.mjs')) headers.set('Content-Type', 'text/javascript');
+    return new Response(response.body, { status: response.status, headers });
+  });
+}
+
+function pluginRendererUrl(id: string, file: string, version: string): string {
+  return `${PLUGIN_SCHEME}://${id}/${file}?v=${encodeURIComponent(version)}`;
+}
+
+/** Development only: extra unpacked plugin folders, separated by the path delimiter. */
+function devPluginDirs(): string[] {
+  const raw = process.env.LYLA_DEV_PLUGINS;
+  if (!raw) return [];
+  return raw.split(path.delimiter).map((d) => path.resolve(d.trim())).filter(Boolean);
+}
 
 function resolvePreloadPath(): string {
   const candidates = [
@@ -110,6 +146,9 @@ function wireAssistant(instance: LylaAssistant): void {
   instance.on('configChanged', (config) => {
     saveConfig(config);
   });
+  instance.on('pluginsChanged', (plugins) => {
+    mainWindow?.webContents.send(IPC.PLUGINS_CHANGED, plugins);
+  });
 }
 
 function registerIpc(): void {
@@ -127,16 +166,15 @@ function registerIpc(): void {
       llm: { ...current.llm, ...partial.llm },
       logging: { ...current.logging, ...partial.logging },
       vision: { ...current.vision, ...partial.vision },
-      plugins: mergePlugins({
-        emulatorAi: {
-          ...current.plugins.emulatorAi,
-          ...partial.plugins?.emulatorAi,
-          supervision: {
-            ...current.plugins.emulatorAi.supervision,
-            ...partial.plugins?.emulatorAi?.supervision,
-          },
-        },
-      }),
+      // Only settings change here; turning a plugin on or off goes through SET_PLUGIN_ENABLED.
+      plugins: mergePlugins(
+        Object.fromEntries(
+          Object.entries({ ...current.plugins, ...partial.plugins }).map(([id, entry]) => [
+            id,
+            { enabled: current.plugins[id]?.enabled ?? false, settings: entry?.settings ?? {} },
+          ]),
+        ),
+      ),
     });
     assistant?.setConfig(next);
     return next;
@@ -187,6 +225,76 @@ function registerIpc(): void {
     },
   );
 
+  ipcMain.handle(IPC.LIST_PLUGINS, (): PluginInfo[] => assistant?.listPlugins() ?? []);
+
+  ipcMain.handle(IPC.SET_PLUGIN_ENABLED, async (_event, id: string, enabled: boolean) => {
+    if (!assistant || typeof id !== 'string' || typeof enabled !== 'boolean') return assistant?.listPlugins() ?? [];
+    return assistant.setPluginEnabled(id, enabled);
+  });
+
+  ipcMain.handle(IPC.INSTALL_PLUGIN, async (): Promise<{ ok: boolean; message: string; plugins: PluginInfo[] }> => {
+    const list = () => assistant?.listPlugins() ?? [];
+    if (!pluginStore || !mainWindow) return { ok: false, message: 'LYLA is not ready.', plugins: list() };
+    const picked = await dialog.showOpenDialog(mainWindow, {
+      title: 'Install a LYLA plugin',
+      properties: ['openFile'],
+      filters: [{ name: 'LYLA plugin', extensions: ['zip'] }],
+    });
+    const zipPath = picked.filePaths[0];
+    if (picked.canceled || !zipPath) return { ok: false, message: '', plugins: list() };
+    try {
+      const { manifest } = pluginStore.inspectZip(zipPath);
+      const existing = list().find((p) => p.id === manifest.id && p.installed);
+      const answer = await dialog.showMessageBox(mainWindow, {
+        type: 'warning',
+        title: 'Install plugin',
+        message: `${existing ? 'Replace' : 'Install'} ${manifest.name} ${manifest.version}?`,
+        detail:
+          (existing ? `Version ${existing.version} is installed now.\n\n` : '') +
+          'Plugins run inside LYLA with the same access to this computer as LYLA itself. ' +
+          'Only install plugins from a source you trust, such as the official LYLA releases page.',
+        buttons: [existing ? 'Replace' : 'Install', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+      });
+      if (answer.response !== 0) return { ok: false, message: '', plugins: list() };
+      pluginStore.installZip(zipPath);
+      await assistant?.syncPlugins();
+      logger.info('plugin', `Installed ${manifest.id} ${manifest.version}`);
+      return { ok: true, message: `${manifest.name} ${manifest.version} installed.`, plugins: list() };
+    } catch (error) {
+      const message =
+        error instanceof PluginInstallError ? error.message : `Install failed: ${error instanceof Error ? error.message : String(error)}`;
+      logger.warn('plugin', 'Install failed', error);
+      return { ok: false, message, plugins: list() };
+    }
+  });
+
+  ipcMain.handle(IPC.UNINSTALL_PLUGIN, async (_event, id: string) => {
+    const list = () => assistant?.listPlugins() ?? [];
+    if (!pluginStore || !mainWindow || typeof id !== 'string') return { ok: false, message: '', plugins: list() };
+    const info = list().find((p) => p.id === id);
+    if (!info?.installed) return { ok: false, message: 'That plugin is not installed.', plugins: list() };
+    const answer = await dialog.showMessageBox(mainWindow, {
+      type: 'question',
+      title: 'Remove plugin',
+      message: `Remove ${info.name}?`,
+      detail: 'Its files are deleted from LYLA. Your settings for it are kept, so reinstalling restores them.',
+      buttons: ['Remove', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    if (answer.response !== 0) return { ok: false, message: '', plugins: list() };
+    if (info.enabled) await assistant?.setPluginEnabled(id, false);
+    const removed = pluginStore.uninstall(id);
+    await assistant?.syncPlugins();
+    return {
+      ok: removed,
+      message: removed ? `${info.name} removed.` : 'That plugin is a development folder and cannot be removed here.',
+      plugins: list(),
+    };
+  });
+
   ipcMain.handle(IPC.RUN_COMMAND, async (_event, command: string) => {
     if (!assistant) return;
     await assistant.handleSlashOrMessage(command);
@@ -205,7 +313,9 @@ app.whenReady().then(() => {
     config: config.vision,
     prepareImage: preprocessWithElectron,
   });
-  assistant = new LylaAssistant(config, { screenManager });
+  pluginStore = new PluginStore(path.join(app.getPath('userData'), 'plugins'), isDev ? devPluginDirs() : []);
+  registerPluginProtocol(pluginStore);
+  assistant = new LylaAssistant(config, { screenManager, pluginSource: pluginStore, pluginRendererUrl });
   wireAssistant(assistant);
   assistant.start();
   registerIpc();

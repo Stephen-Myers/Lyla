@@ -14,7 +14,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
-    "mock:emulator-ai": "vite-node --config vitest.config.ts plugins/emulator-ai/mock/cli.ts"
+    "mock:emulator-ai": "vite-node --config vitest.config.ts plugins/emulator-ai/src/mock/cli.ts",
+    "build:plugin:emulator-ai": "node plugins/emulator-ai/scripts/build.mjs",
+    "build:plugins": "node plugins/emulator-ai/scripts/build.mjs"
   },
   "author": "Stephen",
   "license": "UNLICENSED",
@@ -22,6 +24,7 @@
   "dependencies": {
     "electron-store": "^10.0.1",
     "eventemitter3": "^5.0.1",
+    "fflate": "^0.8.3",
     "nanoid": "^5.1.5",
     "systeminformation": "^5.25.11",
     "zod": "^3.24.2"

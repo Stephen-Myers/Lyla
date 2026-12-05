@@ -2,11 +2,17 @@
 
 Emulator AI is a separate Python desktop app. It uses local Ollama models to play GBA games through mGBA, either with one agent or with a team (Observer, Strategist, Coordinator, Executor). With this plugin, LYLA can start, control, watch, and supervise those runs by text or voice. It does not replace any Emulator AI agent.
 
-The plugin talks to Emulator AI's **Lyla Local Plugin API v1**. The authoritative contract is Emulator AI's `docs/LYLA_PLUGIN_API.md`. Every detail LYLA depends on (paths, auth header, limits, error codes) is collected in [`plugins/emulator-ai/endpoints.ts`](../../plugins/emulator-ai/endpoints.ts). If the contract changes, update that file first.
+The plugin talks to Emulator AI's **Lyla Local Plugin API v1**. The authoritative contract is Emulator AI's `docs/LYLA_PLUGIN_API.md`. Every detail LYLA depends on (paths, auth header, limits, error codes) is collected in [`plugins/emulator-ai/src/endpoints.ts`](../../plugins/emulator-ai/src/endpoints.ts). If the contract changes, update that file first.
+
+The plugin is an optional add-on, shipped separately from LYLA as `emulator-ai-plugin-<version>.zip`. LYLA itself contains no Emulator AI code. See [PLUGINS.md](PLUGINS.md) for how plugins are built, installed, and loaded.
 
 ## Install and connect
 
-1. In Emulator AI, enable the integration in the **INTEGRATION** tab, or in `config.toml`:
+LYLA shows the same steps in **Settings → Plugins → How to set up Emulator AI**.
+
+1. Download `emulator-ai-plugin-<version>.zip` from the LYLA releases page. In LYLA, open **Settings → Plugins**, choose **Install plugin…**, and pick the zip.
+2. Set up Emulator AI itself (Python 3.11+, Ollama with a vision model, mGBA 0.10+ with its bridge script loaded on a game you own). Emulator AI does not include games, and neither does LYLA.
+3. In Emulator AI, enable the integration in the **INTEGRATION** tab, or in `config.toml`:, enable the integration in the **INTEGRATION** tab, or in `config.toml`:
 
    ```toml
    [integration]
@@ -16,15 +22,15 @@ The plugin talks to Emulator AI's **Lyla Local Plugin API v1**. The authoritativ
    token = "a-long-random-token"
    ```
 
-2. Start Emulator AI (`python -m emulator_ai.cli ui`).
-3. In LYLA, open **Settings → Emulator AI**. Turn on **Enable the Emulator AI plugin**, keep the address `http://127.0.0.1:8765`, and paste the same token. Then click **Save**.
-4. The **Emulator AI** panel on the right side should show **connected**.
+4. Start Emulator AI (`python -m emulator_ai.cli ui`).
+5. In LYLA, **Settings → Plugins**, check **Turn on Emulator AI**, keep the address `http://127.0.0.1:8765`, paste the same token, and click **Save**.
+6. The **Emulator AI** panel on the right side should show **connected**.
 
-The plugin is off by default. While it is off, its tools are not offered to the model and it makes no network requests.
+The plugin is off by default. While it is off, LYLA does not load its code, its tools are not offered to the model, and it makes no network requests. **Remove** in Settings deletes its files but keeps its settings.
 
 ## Configuration
 
-Settings are saved with the rest of LYLA's config in `%APPDATA%/lyla/lyla-config.json`, under `plugins.emulatorAi`.
+Settings are saved with the rest of LYLA's config in `%APPDATA%/lyla/lyla-config.json`, under `plugins["emulator-ai"]` (`enabled`, plus `settings` with the fields below). Configs from before the plugin split (`plugins.emulatorAi`) are migrated automatically.
 
 | Setting | Default | Notes |
 |---|---|---|
@@ -147,7 +153,7 @@ A plugin failure never reaches LYLA's chat loop. The plugin host catches errors 
 npm test
 ```
 
-`tests/emulator-ai.test.ts` runs against `MockEmulatorAi` ([`plugins/emulator-ai/mock/server.ts`](../../plugins/emulator-ai/mock/server.ts)), an in-memory implementation of the v1 contract. It covers envelopes, bearer auth, strict query and body validation, cursor events, run states, and error codes. The tests cover:
+`tests/emulator-ai.test.ts` runs against `MockEmulatorAi` ([`plugins/emulator-ai/src/mock/server.ts`](../../plugins/emulator-ai/src/mock/server.ts)), an in-memory implementation of the v1 contract. It covers envelopes, bearer auth, strict query and body validation, cursor events, run states, and error codes. The tests cover:
 
 - connection and auth
 - natural-language tool routing
@@ -169,7 +175,7 @@ npm run mock:emulator-ai      # serves the mock on http://127.0.0.1:8765, token 
 npm run dev                   # in another terminal
 ```
 
-In Settings → Emulator AI, enable the plugin with token `test-token`. While a run is active, the mock produces a turn every 3 s and periodically falls into an "A, A, A" loop with a loop warning, so you can watch each supervision mode react. Set `EMULATOR_AI_TOKEN` or `EMULATOR_AI_PORT` to change the token or port.
+Build and install the plugin (`npm run build:plugin:emulator-ai`, then **Settings → Plugins → Install plugin…** with `release/plugins/emulator-ai-plugin-<version>.zip`), turn it on, and use token `test-token`. For quicker iteration, skip installing: set `LYLA_DEV_PLUGINS=plugins/emulator-ai/dist` before `npm run dev` and LYLA loads the built folder directly. While a run is active, the mock produces a turn every 3 s and periodically falls into an "A, A, A" loop with a loop warning, so you can watch each supervision mode react. Set `EMULATOR_AI_TOKEN` or `EMULATOR_AI_PORT` to change the token or port.
 
 ### Against the real Emulator AI
 
@@ -179,17 +185,23 @@ In Settings → Emulator AI, enable the plugin with token `test-token`. While a 
 
 ## Code map
 
+Everything lives in `plugins/emulator-ai/`. Its source imports only *types* from LYLA (through `plugin-sdk/`); a test enforces this.
+
 | File | Role |
 |---|---|
-| `plugins/types.ts`, `plugins/host.ts` | Generic plugin contract and host: tool registration while enabled, error isolation |
-| `plugins/index.ts` | Built-in plugin list. Add future plugins here |
-| `plugins/emulator-ai/endpoints.ts` | All API constants and endpoint mappings |
-| `plugins/emulator-ai/schemas.ts` | Response validation |
-| `plugins/emulator-ai/client.ts` | Typed HTTP client, request validation, error mapping |
-| `plugins/emulator-ai/plugin.ts` | Connection, polling, backoff, events, operations, UI actions |
-| `plugins/emulator-ai/supervisor.ts` | Supervision modes, limits, model and vision use |
-| `plugins/emulator-ai/analysis.ts` | Profile matching, loop detection, hint guards |
-| `plugins/emulator-ai/tools.ts` | LLM tools |
-| `plugins/emulator-ai/mockIntents.ts` | Phrase routing for the Mock brain |
-| `plugins/emulator-ai/mock/` | Mock server and CLI |
-| `src/ui/components/EmulatorAiPanel.tsx` | Panel UI |
+| `manifest.json` | Plugin id, version, and LYLA plugin API version |
+| `scripts/build.mjs` | Builds `dist/main.js` and `dist/renderer.js` and packs the release zip |
+| `src/main.ts` | Main-process entry: `activate(ctx)` |
+| `src/renderer.tsx` | UI entry: `activateRenderer(api)` returns the panel, settings section, and CSS |
+| `src/settings.ts`, `src/types.ts` | Settings defaults and validation; the plugin's own types |
+| `src/endpoints.ts` | All API constants and endpoint mappings |
+| `src/schemas.ts` | Response validation |
+| `src/client.ts` | Typed HTTP client, request validation, error mapping |
+| `src/plugin.ts` | Connection, polling, backoff, events, operations, UI actions |
+| `src/supervisor.ts` | Supervision modes, limits, model and vision use |
+| `src/analysis.ts` | Profile matching, loop detection, hint guards |
+| `src/tools.ts` | LLM tools |
+| `src/mockIntents.ts` | Phrase routing for the Mock brain |
+| `src/Panel.tsx`, `src/SettingsSection.tsx`, `src/panel.css` | Panel and Settings UI |
+| `src/shims/` | Point `react` at LYLA's copy at runtime |
+| `src/mock/` | Mock server and CLI |

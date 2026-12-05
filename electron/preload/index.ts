@@ -5,6 +5,7 @@ import {
   type AssistantState,
   type LylaConfig,
   type PluginActionResult,
+  type PluginInfo,
   type SpeakPayload,
   type StreamChunk,
   type UiMode,
@@ -27,6 +28,17 @@ export interface LylaBridge {
   getPluginSnapshot: (id: string) => Promise<unknown>;
   pluginAction: (id: string, action: string, args?: unknown) => Promise<PluginActionResult>;
   onPluginSnapshot: (cb: (payload: { id: string; snapshot: unknown }) => void) => () => void;
+  listPlugins: () => Promise<PluginInfo[]>;
+  setPluginEnabled: (id: string, enabled: boolean) => Promise<PluginInfo[]>;
+  installPlugin: () => Promise<PluginInstallResult>;
+  uninstallPlugin: (id: string) => Promise<PluginInstallResult>;
+  onPluginsChanged: (cb: (plugins: PluginInfo[]) => void) => () => void;
+}
+
+export interface PluginInstallResult {
+  ok: boolean;
+  message: string;
+  plugins: PluginInfo[];
 }
 
 const bridge: LylaBridge = {
@@ -75,6 +87,15 @@ const bridge: LylaBridge = {
       cb(payload);
     ipcRenderer.on(IPC.PLUGIN_SNAPSHOT, listener);
     return () => ipcRenderer.removeListener(IPC.PLUGIN_SNAPSHOT, listener);
+  },
+  listPlugins: () => ipcRenderer.invoke(IPC.LIST_PLUGINS),
+  setPluginEnabled: (id, enabled) => ipcRenderer.invoke(IPC.SET_PLUGIN_ENABLED, id, enabled),
+  installPlugin: () => ipcRenderer.invoke(IPC.INSTALL_PLUGIN),
+  uninstallPlugin: (id) => ipcRenderer.invoke(IPC.UNINSTALL_PLUGIN, id),
+  onPluginsChanged: (cb) => {
+    const listener = (_event: IpcRendererEvent, plugins: PluginInfo[]) => cb(plugins);
+    ipcRenderer.on(IPC.PLUGINS_CHANGED, listener);
+    return () => ipcRenderer.removeListener(IPC.PLUGINS_CHANGED, listener);
   },
 };
 

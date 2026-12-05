@@ -23,5 +23,6 @@
       "@shared/*": ["shared/*"]
     }
   },
-    "include": ["electron", "vite.config.ts", "core", "ai", "tools", "tasks", "config", "shared", "tests", "vision", "plugins"]
+    "include": ["electron", "vite.config.ts", "core", "ai", "tools", "tasks", "config", "shared", "tests", "vision", "plugins", "plugin-sdk"],
+  "exclude": ["plugins/**/*.tsx", "plugins/*/src/shims", "plugins/*/scripts", "plugins/*/dist"]
 }

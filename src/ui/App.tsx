@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AssistantSnapshot,
   AssistantState,
-  EmulatorAiSnapshot,
   LylaConfig,
   UiMode,
 } from '@shared/types';
@@ -13,7 +12,7 @@ import { ChatPanel } from './components/ChatPanel';
 import { SettingsModal } from './components/SettingsModal';
 import { ConfirmBanner } from './components/ConfirmBanner';
 import { VisionPanel } from './components/VisionPanel';
-import { EmulatorAiPanel } from './components/EmulatorAiPanel';
+import { PluginBoundary, usePlugins } from './plugins';
 import { useVoicePlayback } from './hooks/useVoicePlayback';
 
 const emptySnapshot: AssistantSnapshot = {
@@ -34,7 +33,8 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [confirm, setConfirm] = useState<{ id: string; message: string } | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
-  const [emulatorAi, setEmulatorAi] = useState<EmulatorAiSnapshot | null>(null);
+  const { plugins, setPlugins, snapshots: pluginSnapshots } = usePlugins();
+  const pluginPanels = plugins.filter((p) => p.info.active && p.parts?.Panel);
   const inputRef = useRef<HTMLInputElement>(null);
   useVoicePlayback();
 
@@ -64,19 +64,11 @@ export function App() {
       }),
       api.onState((s) => setState(s)),
       api.onConfirm((payload) => setConfirm(payload)),
-      api.onPluginSnapshot(({ id, snapshot: plugin }) => {
-        if (id === 'emulator-ai') setEmulatorAi(plugin as EmulatorAiSnapshot);
-      }),
     ];
 
     void (async () => {
-      const [cfg, snap, emu] = await Promise.all([
-        api.getConfig(),
-        api.getSnapshot(),
-        api.getPluginSnapshot('emulator-ai').catch(() => null),
-      ]);
+      const [cfg, snap] = await Promise.all([api.getConfig(), api.getSnapshot()]);
       setConfig(cfg);
-      if (emu) setEmulatorAi(emu as EmulatorAiSnapshot);
       if (snap) {
         setSnapshot(snap);
         setState(snap.state);
@@ -195,19 +187,30 @@ export function App() {
 
         <aside className="panel side-right">
           <div className="panel-header">Activity</div>
-          <div className={`panel-body${emulatorAi?.enabled ? ' activity-compact' : ''}`}>
+          <div className={`panel-body${pluginPanels.length ? ' activity-compact' : ''}`}>
             <ActivityFeed activities={snapshot.activities} />
           </div>
-          <div className="panel-header">Emulator AI</div>
-          <div className="panel-body">
-            <EmulatorAiPanel snapshot={emulatorAi} />
-          </div>
+          {pluginPanels.map(({ info, parts }) => {
+            const Panel = parts!.Panel!;
+            return (
+              <div key={info.id} className="plugin-slot">
+                <div className="panel-header">{info.name}</div>
+                <div className="panel-body">
+                  <PluginBoundary name={info.name}>
+                    <Panel snapshot={pluginSnapshots[info.id] ?? null} />
+                  </PluginBoundary>
+                </div>
+              </div>
+            );
+          })}
         </aside>
       </div>
 
       {settingsOpen && config && (
         <SettingsModal
           config={config}
+          plugins={plugins}
+          onPluginsChanged={setPlugins}
           onClose={() => setSettingsOpen(false)}
           onSave={(partial) => void saveSettings(partial)}
         />

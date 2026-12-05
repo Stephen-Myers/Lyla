@@ -60,9 +60,11 @@ A vision model is optional. Leave it empty to use the chat model. With Ollama, a
 
 **Keep vision on this machine** blocks OpenAI and Anthropic from receiving screenshots. Password managers and similar apps are excluded from capture. You can also pause vision without changing the rest of the settings.
 
-### Emulator AI (plugin)
+### Plugins (optional)
 
-LYLA can start, control, and supervise [Emulator AI](docs/plugins/EMULATOR_AI.md), a separate app whose own agents play GBA games. Turn it on in **Settings → Emulator AI**, paste the integration token, then ask "Start playing Pokémon", "Pause the game", or "Why is the AI stuck?". Supervision defaults to passive (watch and report). To try it without Emulator AI, run `npm run mock:emulator-ai`.
+LYLA works on its own. Optional add-ons are separate downloads on the [releases page](https://github.com/Stephen-Myers/Lyla/releases), installed from **Settings → Plugins → Install plugin…** (pick the .zip). Each plugin has an on/off switch and a setup guide there. See [docs/plugins/PLUGINS.md](docs/plugins/PLUGINS.md).
+
+- **Emulator AI.** LYLA starts, controls, and supervises [Emulator AI](docs/plugins/EMULATOR_AI.md), a separate app whose own agents play GBA games. Install `emulator-ai-plugin-<version>.zip`, turn it on, paste the integration token, then ask "Start playing", "Pause the game", or "Why is the AI stuck?". Supervision defaults to passive (watch and report). To try it without Emulator AI, run `npm run mock:emulator-ai`.
 
 ## Things to try
 
@@ -88,7 +90,9 @@ core/              Assistant, personality, memory, permissions, logging
 ai/                Language-model and speech provider abstractions
 vision/            Capture, privacy, display layout, and visual understanding
 tools/             Tools (schema, permission, execute)
-plugins/           Optional integrations (Emulator AI) and the plugin host
+plugin-sdk/        The contract between LYLA and installable plugins (types only)
+core/plugins/      Plugin store (zip install), manager (on/off), and host
+plugins/           Optional plugin packages, each built to its own release zip
 tasks/             Placeholder for later scheduling and automations
 config/            Defaults and persistent settings
 shared/            IPC and shared types

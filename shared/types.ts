@@ -135,55 +135,11 @@ export interface VisionSnapshot {
   lastCaptureAt: number | null;
 }
 
-/** How much Lyla may do on its own while supervising Emulator AI. */
-export type SupervisionMode = 'passive' | 'advisory' | 'autonomous';
-
-/** Emulator AI run mode, as named by its API. */
-export type EmulatorRunMode = 'agent' | 'team';
-
-/** When Lyla speaks gameplay updates aloud. */
-export type SpokenUpdates = 'off' | 'important' | 'all';
-
-export interface EmulatorAiSupervisionConfig {
-  mode: SupervisionMode;
-  /** How often the supervisor reviews the run. */
-  intervalMs: number;
-  /** Minimum gap between two hints Lyla sends on its own. */
-  interventionCooldownMs: number;
-  /** A hint that matches one sent within this window is not sent again. */
-  duplicateWindowMs: number;
-  /** Model calls the supervisor may make per hour. */
-  maxModelRequestsPerHour: number;
-  /** Hints the supervisor may send per hour in autonomous mode. */
-  maxInterventionsPerHour: number;
-  /** Read the game screenshot with a vision model when one is available. */
-  useVision: boolean;
-  /**
-   * Allows game screenshots and gameplay history to go to cloud model providers
-   * (OpenAI, Anthropic). Off by default: only local models (Ollama) see them.
-   */
-  allowCloudModels: boolean;
-}
-
-export interface EmulatorAiConfig {
+/** Saved state of one installable plugin. */
+export interface PluginConfigEntry {
   enabled: boolean;
-  /** Base URL of the Emulator AI integration, without the /api/v1 prefix. */
-  baseUrl: string;
-  /** Bearer token from Emulator AI's [integration] settings. */
-  token: string;
-  requestTimeoutMs: number;
-  /** Status and event polling interval while connected. */
-  pollIntervalMs: number;
-  /** Upper bound for reconnect backoff while disconnected. */
-  maxReconnectDelayMs: number;
-  /** Preferred run mode when a start request does not name one. */
-  defaultMode: EmulatorRunMode;
-  spokenUpdates: SpokenUpdates;
-  supervision: EmulatorAiSupervisionConfig;
-}
-
-export interface PluginsConfig {
-  emulatorAi: EmulatorAiConfig;
+  /** Plugin-owned settings. LYLA stores them and never interprets them. */
+  settings: Record<string, unknown>;
 }
 
 export interface LylaConfig {
@@ -196,87 +152,28 @@ export interface LylaConfig {
   llm: LlmConfig;
   logging: LoggingConfig;
   vision: VisionConfig;
-  plugins: PluginsConfig;
+  /** Keyed by plugin id. */
+  plugins: Record<string, PluginConfigEntry>;
 }
 
-export type EmulatorConnectionState =
-  | 'disabled'
-  | 'connecting'
-  | 'connected'
-  | 'disconnected'
-  | 'unauthorized'
-  | 'incompatible';
-
-export interface EmulatorAiProfileSummary {
-  gameCode: string;
-  gameTitle: string;
-  goal: string;
-  mode: EmulatorRunMode | string;
-}
-
-export interface EmulatorAiRunSummary {
-  active: boolean;
-  state: string;
-  runId: string | null;
-  mode: string | null;
-  goal: string | null;
-  profileCode: string | null;
-  currentStep: number | null;
-  stepThrough: boolean;
-  outcome?: string | null;
-  stopReason?: string | null;
-}
-
-export interface EmulatorAiEventSummary {
-  id: number;
-  timestamp: string;
-  type: string;
-  level: string;
-  message: string;
-}
-
-export interface EmulatorAiSuggestion {
+/** What the UI knows about a plugin: from the catalog, the install folder, or both. */
+export interface PluginInfo {
   id: string;
-  message: string;
-  reason: string;
-  createdAt: number;
-}
-
-export interface EmulatorAiScreenshot {
-  mimeType: string;
-  base64: string;
-  capturedAt: string;
-  width: number | null;
-  height: number | null;
-}
-
-export interface EmulatorAiSnapshot {
+  name: string;
+  description: string;
+  installed: boolean;
   enabled: boolean;
-  connection: EmulatorConnectionState;
-  connectionDetail: string | null;
-  apiVersion: string | null;
-  applicationVersion: string | null;
-  baseUrl: string;
-  features: Record<string, boolean | string>;
-  modes: string[];
-  profiles: EmulatorAiProfileSummary[];
-  run: EmulatorAiRunSummary | null;
-  emulator: { connected: boolean; gameTitle: string | null; frame: number | null } | null;
-  possibleStuck: boolean;
-  latestLoopWarning: string | null;
-  events: EmulatorAiEventSummary[];
-  supervision: {
-    mode: SupervisionMode;
-    lastReviewAt: number | null;
-    lastInterventionAt: number | null;
-    modelRequestsThisHour: number;
-    interventionsThisHour: number;
-    note: string | null;
-  };
-  suggestions: EmulatorAiSuggestion[];
-  preferredMode: EmulatorRunMode;
-  screenshotAt: string | null;
-  updatedAt: number;
+  /** Loaded and running in the main process. */
+  active: boolean;
+  version: string | null;
+  /** URL of renderer.js when installed and it has one. */
+  rendererUrl: string | null;
+  /** Why it could not load, if it failed. */
+  error: string | null;
+  /** True for LYLA's own catalog entries, which have a setup guide. */
+  catalog: boolean;
+  /** Where to download it (catalog entries). */
+  downloadUrl: string | null;
 }
 
 export interface ChatMessage {
@@ -356,6 +253,11 @@ export const IPC = {
   PLUGIN_SNAPSHOT: 'lyla:plugin-snapshot',
   GET_PLUGIN_SNAPSHOT: 'lyla:get-plugin-snapshot',
   PLUGIN_ACTION: 'lyla:plugin-action',
+  LIST_PLUGINS: 'lyla:list-plugins',
+  INSTALL_PLUGIN: 'lyla:install-plugin',
+  UNINSTALL_PLUGIN: 'lyla:uninstall-plugin',
+  SET_PLUGIN_ENABLED: 'lyla:set-plugin-enabled',
+  PLUGINS_CHANGED: 'lyla:plugins-changed',
 } as const;
 
 /** Result of a UI-initiated plugin action. */

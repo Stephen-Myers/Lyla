@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import type {
-  EmulatorAiSnapshot,
-  EmulatorRunMode,
-  PluginActionResult,
-  SupervisionMode,
-} from '@shared/types';
+import type { PluginActionResult, PluginRendererApi } from '../../../plugin-sdk';
+import type { EmulatorAiSnapshot, EmulatorRunMode, SupervisionMode } from './types';
 
-const PLUGIN_ID = 'emulator-ai';
+let rendererApi: PluginRendererApi | null = null;
+
+/** Called once by activateRenderer with LYLA's bridge for this plugin. */
+export function setRendererApi(api: PluginRendererApi): void {
+  rendererApi = api;
+}
 
 const CONNECTION_LABEL: Record<EmulatorAiSnapshot['connection'], string> = {
   disabled: 'off',
@@ -18,8 +19,8 @@ const CONNECTION_LABEL: Record<EmulatorAiSnapshot['connection'], string> = {
 };
 
 function act(action: string, args?: unknown): Promise<PluginActionResult> {
-  if (!window.lyla?.pluginAction) return Promise.resolve({ ok: false, message: 'Bridge unavailable.' });
-  return window.lyla.pluginAction(PLUGIN_ID, action, args);
+  if (!rendererApi) return Promise.resolve({ ok: false, message: 'Bridge unavailable.' });
+  return rendererApi.action(action, args);
 }
 
 /**

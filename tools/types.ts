@@ -71,35 +71,51 @@ export class ToolRegistry {
   }
 }
 
-/** Minimal Zod -> JSON Schema for tool parameters. */
+/**
+ * Minimal Zod -> JSON Schema for tool parameters. Checks `_def.typeName`
+ * rather than `instanceof`, because plugins bundle their own copy of zod.
+ */
 function zodToJsonSchema(schema: z.ZodTypeAny): Record<string, unknown> {
-  if (schema instanceof z.ZodObject) {
-    const shape = schema.shape as Record<string, z.ZodTypeAny>;
-    const properties: Record<string, unknown> = {};
-    const required: string[] = [];
-    for (const [key, value] of Object.entries(shape)) {
-      properties[key] = zodToJsonSchema(value);
-      if (!(value instanceof z.ZodOptional) && !(value instanceof z.ZodDefault)) {
-        required.push(key);
+  const def = (schema as { _def?: { typeName?: string } & Record<string, any> })._def ?? {};
+  const description = schema.description;
+  switch (def.typeName) {
+    case 'ZodObject': {
+      const shape = (typeof def.shape === 'function' ? def.shape() : {}) as Record<string, z.ZodTypeAny>;
+      const properties: Record<string, unknown> = {};
+      const required: string[] = [];
+      for (const [key, value] of Object.entries(shape)) {
+        properties[key] = zodToJsonSchema(value);
+        const kind = (value as { _def?: { typeName?: string } })._def?.typeName;
+        if (kind !== 'ZodOptional' && kind !== 'ZodDefault') required.push(key);
       }
+      return {
+        type: 'object',
+        properties,
+        required: required.length ? required : undefined,
+        additionalProperties: false,
+      };
     }
-    return {
-      type: 'object',
-      properties,
-      required: required.length ? required : undefined,
-      additionalProperties: false,
-    };
+    case 'ZodString':
+      return { type: 'string', description };
+    case 'ZodNumber':
+      return { type: 'number', description };
+    case 'ZodBoolean':
+      return { type: 'boolean', description };
+    case 'ZodOptional':
+    case 'ZodDefault':
+    case 'ZodNullable': {
+      const inner = zodToJsonSchema(def.innerType);
+      return description && !inner.description ? { ...inner, description } : inner;
+    }
+    case 'ZodEffects':
+      return zodToJsonSchema(def.schema);
+    case 'ZodEnum':
+      return { type: 'string', enum: def.values, description };
+    case 'ZodLiteral':
+      return { type: typeof def.value, enum: [def.value], description };
+    case 'ZodArray':
+      return { type: 'array', items: zodToJsonSchema(def.type), description };
+    default:
+      return { type: 'object' };
   }
-  if (schema instanceof z.ZodString) return { type: 'string', description: schema.description };
-  if (schema instanceof z.ZodNumber) return { type: 'number', description: schema.description };
-  if (schema instanceof z.ZodBoolean) return { type: 'boolean', description: schema.description };
-  if (schema instanceof z.ZodOptional) return zodToJsonSchema(schema._def.innerType);
-  if (schema instanceof z.ZodDefault) return zodToJsonSchema(schema._def.innerType);
-  if (schema instanceof z.ZodEnum) {
-    return { type: 'string', enum: schema.options, description: schema.description };
-  }
-  if (schema instanceof z.ZodArray) {
-    return { type: 'array', items: zodToJsonSchema(schema.element) };
-  }
-  return { type: 'object' };
 }

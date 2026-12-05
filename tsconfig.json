@@ -26,5 +26,6 @@
       "@ui/*": ["src/ui/*"]
     }
   },
-  "include": ["src/ui", "shared", "core", "ai", "tools", "tasks", "config", "tests", "plugins"]
+  "include": ["src/ui", "shared", "core", "ai", "tools", "tasks", "config", "tests", "plugins", "plugin-sdk"],
+  "exclude": ["plugins/*/scripts", "plugins/*/dist"]
 }
