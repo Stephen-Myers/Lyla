@@ -23,6 +23,13 @@ export const emulatorAiMockRouter: MockIntentRouter = (raw, available) => {
     return call('emulator_ai_review_suggestion', { decision: 'dismiss' });
   }
 
+  if (/\b(you (?:play|take over|be the player|make the (?:calls|choices|decisions))|let (?:lyla|you) (?:play|direct|take over)|take (?:over|control) of the game|director mode on|turn on director)\b/.test(lower)) {
+    return call('emulator_ai_set_director', { enabled: true });
+  }
+  if (/\b(director mode off|turn off director|stop directing|let the team (?:play|decide))\b/.test(lower)) {
+    return call('emulator_ai_set_director', { enabled: false });
+  }
+
   const supervision = lower.match(/\b(passive|advisory|autonomous)\s+(?:supervision|supervisor|mode)\b/);
   if (supervision) return call('emulator_ai_set_supervision', { mode: supervision[1] });
 

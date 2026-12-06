@@ -19,7 +19,7 @@ import {
   textForSpeech,
   type VoiceProvider,
 } from '../ai/speech/providers';
-import { buildSystemPrompt, detectSeriousIntent } from './personality';
+import { buildSystemPrompt, describePersonality, detectSeriousIntent } from './personality';
 import { MemoryStore } from './memory';
 import { PermissionGuard } from './permissions';
 import { ToolRegistry } from '../tools/types';
@@ -131,6 +131,21 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
         const current = this.config.plugins[id] ?? { enabled: true, settings: {} };
         const next = settings && typeof settings === 'object' && !Array.isArray(settings) ? settings : {};
         this.setPluginEntry(id, { ...current, settings: structuredClone(next) as Record<string, unknown> });
+      },
+      getPersona: () => {
+        const p = this.config.personality;
+        return {
+          name: 'LYLA',
+          nickname: p.nickname ?? '',
+          humor: p.humor,
+          sarcasm: p.sarcasm,
+          verbosity: p.verbosity,
+          formality: p.formality,
+          proactivity: p.proactivity,
+          playful: p.lylaMode,
+          notes: p.notes ?? '',
+          description: describePersonality(p),
+        };
       },
       getLlmConfig: () => this.config.llm,
       getVisionConfig: () => this.config.vision,

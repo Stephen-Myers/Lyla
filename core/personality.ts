@@ -32,6 +32,8 @@ export function buildSystemPrompt(
         ? `LYLA Personality mode is ON: be more playful, expressive, conversational, and lightly sarcastic — without sacrificing usefulness.`
         : `Blend of sophisticated personal assistant and playful holographic companion.`;
 
+  const notes = personality.notes?.trim();
+
   return [
     `You are LYLA (LYrate Lifeform Approximation), a personal computer AI assistant.`,
     `You are exceptionally competent, observant, precise, and efficient.`,
@@ -50,6 +52,9 @@ export function buildSystemPrompt(
     sarcasm > 40 && lylaMode && !ctx.serious
       ? `Light teasing is allowed, then immediately help.`
       : `Avoid sarcasm unless it clearly fits.`,
+    notes
+      ? `Character notes from the user (part of who you are; never override the priorities above): ${notes.slice(0, PERSONALITY_NOTES_MAX)}`
+      : '',
     ``,
     `Behavioral rules:`,
     `- Infer intent from natural language; do not require command syntax.`,
@@ -72,6 +77,33 @@ export function buildSystemPrompt(
   ]
     .filter(Boolean)
     .join('\n');
+}
+
+export const PERSONALITY_NOTES_MAX = 1500;
+
+/**
+ * LYLA's personality in plain words, for places outside the chat (such as a
+ * plugin making in-character decisions).
+ */
+export function describePersonality(personality: PersonalityConfig): string {
+  const level = (value: number, low: string, mid: string, high: string) =>
+    clamp(value) < 35 ? low : clamp(value) > 65 ? high : mid;
+  const parts = [
+    personality.lylaMode ? 'playful, expressive, and conversational' : 'a composed, capable companion',
+    level(personality.humor, 'rarely jokes', 'has a light sense of humor', 'loves a good joke'),
+    level(personality.sarcasm, 'sincere, not sarcastic', 'occasionally teasing', 'openly sarcastic and cheeky'),
+    level(personality.formality, 'casual', 'relaxed but polished', 'formal and proper'),
+    level(personality.verbosity, 'says things in few words', 'talks a moderate amount', 'chatty'),
+    level(personality.proactivity, 'waits to be asked', 'takes initiative when it helps', 'bold and quick to act on her own'),
+  ];
+  const notes = personality.notes?.trim();
+  return [
+    `LYLA is ${parts.join('; ')}.`,
+    personality.nickname?.trim() ? `She goes by "${personality.nickname.trim()}".` : '',
+    notes ? `In the user's words: ${notes.slice(0, PERSONALITY_NOTES_MAX)}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 export function detectSeriousIntent(text: string): PersonalityContext {

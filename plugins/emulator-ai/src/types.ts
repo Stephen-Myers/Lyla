@@ -30,6 +30,17 @@ export interface EmulatorAiSupervisionConfig {
   allowCloudModels: boolean;
 }
 
+/** LYLA as the player: she makes the in-game decisions; the Emulator AI team carries them out. */
+export interface EmulatorAiDirectorConfig {
+  enabled: boolean;
+  /** Even without a key moment, LYLA weighs in at least this often. */
+  checkInSeconds: number;
+  /** Model calls the director may make per hour. */
+  maxDecisionsPerHour: number;
+  /** Comment on the game in character (chat, and voice per spoken updates). */
+  commentary: boolean;
+}
+
 export interface EmulatorAiConfig {
   /** Always true while the plugin runs; LYLA only activates it when the user turned it on. */
   enabled: boolean;
@@ -46,6 +57,9 @@ export interface EmulatorAiConfig {
   defaultMode: EmulatorRunMode;
   spokenUpdates: SpokenUpdates;
   supervision: EmulatorAiSupervisionConfig;
+  director: EmulatorAiDirectorConfig;
+  /** Added to the game notes of every run LYLA starts. */
+  runNotes: string;
 }
 
 export type EmulatorConnectionState =
@@ -99,6 +113,14 @@ export interface EmulatorAiScreenshot {
   height: number | null;
 }
 
+export interface EmulatorAiDirectorDecision {
+  at: number;
+  step: number | null;
+  reason: string;
+  direction: string | null;
+  commentary: string | null;
+}
+
 export interface EmulatorAiSnapshot {
   enabled: boolean;
   connection: EmulatorConnectionState;
@@ -123,6 +145,15 @@ export interface EmulatorAiSnapshot {
     note: string | null;
   };
   suggestions: EmulatorAiSuggestion[];
+  director: {
+    enabled: boolean;
+    /** True while the current run is one LYLA is stepping through. */
+    directing: boolean;
+    thinking: boolean;
+    decisionsThisHour: number;
+    lastDecision: EmulatorAiDirectorDecision | null;
+    note: string | null;
+  };
   preferredMode: EmulatorRunMode;
   screenshotAt: string | null;
   updatedAt: number;

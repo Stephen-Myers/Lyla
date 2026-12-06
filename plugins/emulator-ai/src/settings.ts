@@ -18,7 +18,16 @@ export const DEFAULT_SETTINGS: EmulatorAiSettings = {
     useVision: true,
     allowCloudModels: false,
   },
+  director: {
+    enabled: false,
+    checkInSeconds: 180,
+    maxDecisionsPerHour: 30,
+    commentary: true,
+  },
+  runNotes: '',
 };
+
+export const RUN_NOTES_MAX = 8000;
 
 function obj(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
@@ -37,8 +46,10 @@ const oneOf = (...values: string[]) => (v: unknown) => typeof v === 'string' && 
 export function mergeSettings(raw: unknown): EmulatorAiSettings {
   const s = obj(raw);
   const sup = obj(s.supervision);
+  const dir = obj(s.director);
   const d = DEFAULT_SETTINGS;
   const ds = d.supervision;
+  const dd = d.director;
   return {
     baseUrl: pick(s.baseUrl, d.baseUrl, (v) => isString(v) && (v as string).trim() !== ''),
     token: pick(s.token, d.token, isString),
@@ -57,6 +68,13 @@ export function mergeSettings(raw: unknown): EmulatorAiSettings {
       useVision: pick(sup.useVision, ds.useVision, isBool),
       allowCloudModels: pick(sup.allowCloudModels, ds.allowCloudModels, isBool),
     },
+    director: {
+      enabled: pick(dir.enabled, dd.enabled, isBool),
+      checkInSeconds: pick(dir.checkInSeconds, dd.checkInSeconds, isNum),
+      maxDecisionsPerHour: pick(dir.maxDecisionsPerHour, dd.maxDecisionsPerHour, isNum),
+      commentary: pick(dir.commentary, dd.commentary, isBool),
+    },
+    runNotes: typeof s.runNotes === 'string' ? s.runNotes.slice(0, RUN_NOTES_MAX) : d.runNotes,
   };
 }
 

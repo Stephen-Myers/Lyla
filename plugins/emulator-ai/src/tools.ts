@@ -21,6 +21,7 @@ export function createEmulatorAiTools(plugin: EmulatorAiPlugin): ToolDefinition<
     diagnoseTool(plugin),
     historyTool(plugin),
     supervisionTool(plugin),
+    directorTool(plugin),
     suggestionTool(plugin),
   ];
 }
@@ -234,6 +235,27 @@ function supervisionTool(
         if (!ok) return { ok: false, output: '', error: 'Supervision stays as it was.' };
       }
       return { ok: true, output: plugin.setSupervisionMode(mode) };
+    },
+  };
+}
+
+function directorTool(plugin: EmulatorAiPlugin): ToolDefinition<{ enabled: boolean }> {
+  return {
+    name: 'emulator_ai_set_director',
+    description:
+      'Turn Director mode on or off. On: Lyla is the player. Runs go turn by turn and, at key moments (character creation, names, choices, battles, new places, getting stuck), Lyla decides in character what the Emulator AI team does next and comments on the game. Off: the team plays on its own.',
+    permission: 'computer_control',
+    activityLabel: 'Changing who makes the game decisions',
+    inputSchema: z.object({ enabled: z.boolean() }),
+    execute: async ({ enabled }, ctx) => {
+      if (enabled) {
+        const ok = await ctx.confirm(
+          'Let Lyla make the in-game decisions and send them to the Emulator AI team on her own (within the hourly limit)?',
+          { required: true },
+        );
+        if (!ok) return { ok: false, output: '', error: 'Director mode stays off.' };
+      }
+      return { ok: true, output: plugin.setDirector(enabled) };
     },
   };
 }

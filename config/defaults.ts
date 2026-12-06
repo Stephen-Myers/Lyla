@@ -15,6 +15,7 @@ export const DEFAULT_CONFIG: LylaConfig = {
     lylaMode: true,
     nickname: '',
     speakingSpeed: 1.05,
+    notes: '',
   },
   voice: {
     enabled: false,

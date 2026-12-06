@@ -38,15 +38,22 @@ export const capabilitiesSchema = z.object({
   unsupported: z.array(z.string()).default([]),
 });
 
+/** null means "not set" for these informational fields; treat it like a missing field. */
+const optionalBool = z.boolean().nullish().transform((v) => v ?? undefined);
+const boolOr = (fallback: boolean) =>
+  z.preprocess((v) => (v === null ? undefined : v), z.boolean().default(fallback));
+const stringOr = (fallback: string) =>
+  z.preprocess((v) => (v === null ? undefined : v), z.string().default(fallback));
+
 export const runSnapshotSchema = z.object({
-  active: z.boolean().default(false),
-  state: z.string().default('idle'),
+  active: boolOr(false),
+  state: stringOr('idle'),
   run_id: nullableString,
   mode: nullableString,
   goal: nullableString,
   profile_code: nullableString,
-  dry_run: z.boolean().optional(),
-  step_through: z.boolean().optional(),
+  dry_run: optionalBool,
+  step_through: optionalBool,
   current_step: nullableNumber,
   started_at: nullableString,
   outcome: nullableString,
@@ -71,10 +78,10 @@ export const statusSchema = z.object({
   emulator: z
     .object({
       backend: nullableString,
-      connected: z.boolean().default(false),
-      running: z.boolean().optional(),
-      paused: z.boolean().optional(),
-      has_game: z.boolean().optional(),
+      connected: boolOr(false),
+      running: optionalBool,
+      paused: optionalBool,
+      has_game: optionalBool,
       game_title: nullableString,
       game_code: nullableString,
       frame: nullableNumber,
@@ -117,7 +124,7 @@ export const historyRunSchema = z.object({
   goal: nullableString,
   game_title: nullableString,
   game_code: nullableString,
-  dry_run: z.boolean().optional(),
+  dry_run: optionalBool,
   outcome: nullableString,
   steps: nullableNumber,
   elapsed_seconds: nullableNumber,
@@ -140,13 +147,13 @@ export const eventsSchema = z.object({
   next_cursor: z.number().int().nonnegative(),
   latest_cursor: z.number().int().nonnegative().optional(),
   generation: z.number().int().optional(),
-  has_more: z.boolean().default(false),
-  cursor_expired: z.boolean().default(false),
+  has_more: boolOr(false),
+  cursor_expired: boolOr(false),
 });
 
 export const runControlSchema = z.object({
-  accepted: z.boolean().optional(),
-  released: z.boolean().optional(),
+  accepted: optionalBool,
+  released: optionalBool,
   run: runSnapshotSchema.nullable().optional(),
 });
 

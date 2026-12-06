@@ -9,6 +9,7 @@ import type { PluginSource } from '../core/plugins/store';
 import type { PluginContext, PluginNotification } from '../plugin-sdk';
 import { EmulatorAiPlugin } from '../plugins/emulator-ai/src/plugin';
 import { DEFAULT_SETTINGS } from '../plugins/emulator-ai/src/settings';
+import { parseDecision } from '../plugins/emulator-ai/src/director';
 import type { EmulatorAiSettings } from '../plugins/emulator-ai/src/types';
 import { EmulatorAiClient, EmulatorAiError, validateRunStart } from '../plugins/emulator-ai/src/client';
 import { MockEmulatorAi, PNG_1X1_BASE64 } from '../plugins/emulator-ai/src/mock/server';
@@ -892,5 +893,224 @@ describe('suggestion cleanup', () => {
     await h.plugin.pollOnce();
     await h.plugin.supervisor.review();
     expect(h.plugin.getSnapshot().suggestions).toHaveLength(0);
+  });
+});
+
+describe('status schema tolerance', () => {
+  it('treats null informational fields as not set', async () => {
+    const { statusSchema } = await import('../plugins/emulator-ai/src/schemas');
+    const parsed = statusSchema.parse({
+      run: { active: null, state: null, dry_run: null, step_through: null, run_id: null, last_run: null },
+      emulator: { connected: null, running: null, paused: null, has_game: null },
+      possible_stuck: false,
+    });
+    expect(parsed.run).toMatchObject({ active: false, state: 'idle', dry_run: undefined });
+    expect(parsed.emulator).toMatchObject({ connected: false });
+    expect(() => statusSchema.parse({ run: null })).toThrow();
+  });
+});
+
+// ---------- Director: LYLA as the player ----------
+
+describe('director mode', () => {
+  const DIRECTOR_ON = { ...DEFAULT_SETTINGS.director, enabled: true };
+  const decision = (direction: string | null, commentary: string | null) => JSON.stringify({ direction, commentary });
+
+  async function directedRun(h: Harness) {
+    await h.plugin.pollOnce();
+    const started = await runTool(h, 'emulator_ai_start_run', { game: 'firered' });
+    expect(started.ok).toBe(true);
+  }
+
+  async function settle(h: Harness) {
+    await h.plugin.pollOnce();
+    await h.plugin.director.idle();
+  }
+
+  it('starts directed runs turn by turn and tells the team who decides', async () => {
+    const h = harness({ emulator: { director: DIRECTOR_ON, runNotes: 'Play a Nuzlocke.' } });
+    await directedRun(h);
+    expect(h.mock.run?.step_through).toBe(true);
+    expect(h.mock.run?.state).toBe('waiting_for_step');
+    expect(h.mock.lastGameNotes).toMatch(/Run notes:\nPlay a Nuzlocke\./);
+    expect(h.mock.lastGameNotes).toMatch(/LYLA is the player for this run/);
+  });
+
+  it('leaves game notes alone when there is nothing to add', async () => {
+    const h = harness();
+    await h.plugin.pollOnce();
+    await runTool(h, 'emulator_ai_start_run', { game: 'firered' });
+    expect(h.mock.lastGameNotes).toBeNull();
+    expect(h.mock.run?.step_through).toBe(false);
+  });
+
+  it('decides in character at the start, using her personality, then releases the turn', async () => {
+    const h = harness({
+      emulator: { director: DIRECTOR_ON },
+      llmReply: decision('I am a girl named NOVA, and I want the fire starter.', 'Fire. Obviously.'),
+    });
+    h.ctx.getPersona = () => ({
+      name: 'LYLA',
+      nickname: '',
+      humor: 80,
+      sarcasm: 70,
+      verbosity: 20,
+      formality: 10,
+      proactivity: 90,
+      playful: true,
+      notes: 'Loves fire types and reckless plans.',
+      description: 'LYLA is bold and cheeky. In the user\'s words: Loves fire types and reckless plans.',
+    });
+    await directedRun(h);
+    await settle(h);
+    expect(h.llm.calls).toHaveLength(1);
+    expect(h.llm.calls[0].messages[0].content).toMatch(/Loves fire types and reckless plans/);
+    expect(h.llm.calls[0].messages[1].content).toMatch(/starting/);
+    expect(h.mock.messages).toEqual(['LYLA (the player) decides: I am a girl named NOVA, and I want the fire starter.']);
+    expect(h.notifications.map((n) => n.text)).toContain('Fire. Obviously.');
+    expect(h.notifications.find((n) => n.text === 'Fire. Obviously.')?.speak).toBe(true);
+    expect(h.mock.run?.state).toBe('running');
+    expect(h.plugin.getSnapshot().director).toMatchObject({
+      enabled: true,
+      directing: true,
+      lastDecision: { direction: 'I am a girl named NOVA, and I want the fire starter.' },
+    });
+  });
+
+  it('lets ordinary turns through without a model call, and steps in when a choice appears', async () => {
+    const h = harness({ emulator: { director: DIRECTOR_ON }, llmReply: decision(null, null) });
+    await directedRun(h);
+    await settle(h); // start moment
+    expect(h.llm.calls).toHaveLength(1);
+
+    h.mock.simulateTurn({ observation: 'Professor Oak keeps talking.', outcome: 'Dialog advanced.' });
+    await settle(h);
+    expect(h.llm.calls).toHaveLength(1);
+    expect(h.mock.run?.state).toBe('running');
+
+    h.llm.reply = decision('Name me NOVA: N, O, V, A.', 'NOVA. It has a ring to it.');
+    h.mock.simulateTurn({ observation: 'The naming screen asks: Your name?', outcome: 'Name entry opened.' });
+    await settle(h);
+    expect(h.llm.calls).toHaveLength(2);
+    expect(h.llm.calls[1].messages[1].content).toMatch(/a choice is on screen/);
+    expect(h.mock.messages.at(-1)).toMatch(/Name me NOVA/);
+    expect(h.mock.run?.state).toBe('running');
+
+    // Still on the naming screen next turn: no second decision for the same choice.
+    h.mock.simulateTurn({ observation: 'Still on the naming screen; N is entered.', outcome: 'Letter entered.' });
+    await settle(h);
+    expect(h.llm.calls).toHaveLength(2);
+
+    h.llm.reply = decision('Explore the tall grass.', null);
+    h.mock.simulateTurn({ observation: 'Walked north.', outcome: 'Entered Route 1.' });
+    await settle(h);
+    expect(h.llm.calls).toHaveLength(3);
+    expect(h.llm.calls[2].messages[1].content).toMatch(/new place/);
+  });
+
+  it('decides each of several back-to-back choices', async () => {
+    const h = harness({ emulator: { director: DIRECTOR_ON }, llmReply: decision(null, null) });
+    await directedRun(h);
+    await settle(h); // start moment
+    const screens = [
+      { observation: 'Oak asks: are you a boy or a girl?', kind: 'gender' },
+      { observation: 'The naming screen asks: Your name?', kind: 'name' },
+      { observation: "Oak asks for your rival's name.", kind: 'rival name' },
+      { observation: 'Three Poke Balls on the table: pick your starter.', kind: 'starter' },
+    ];
+    for (const [i, screen] of screens.entries()) {
+      h.mock.simulateTurn({ observation: screen.observation, outcome: 'Dialog advanced.' });
+      await settle(h);
+      expect(h.llm.calls).toHaveLength(i + 2);
+      expect(h.llm.calls[i + 1].messages[1].content).toContain(`a choice is on screen (${screen.kind})`);
+    }
+  });
+
+  it('checks in after a quiet stretch', async () => {
+    const h = harness({ emulator: { director: { ...DIRECTOR_ON, checkInSeconds: 60 } }, llmReply: decision(null, null) });
+    await directedRun(h);
+    await settle(h);
+    h.clock.now += 61_000;
+    h.mock.simulateTurn({ observation: 'Walking along.', outcome: 'Moved.' });
+    await settle(h);
+    expect(h.llm.calls).toHaveLength(2);
+    expect(h.llm.calls[1].messages[1].content).toMatch(/check-in/);
+  });
+
+  it('never passes on button sequences', async () => {
+    const h = harness({ emulator: { director: DIRECTOR_ON }, llmReply: decision('A, A, UP, B, START', 'Watch this.') });
+    await directedRun(h);
+    await settle(h);
+    expect(h.mock.messages).toEqual([]);
+    expect(h.notifications.map((n) => n.text)).toContain('Watch this.');
+    expect(h.mock.run?.state).toBe('running');
+  });
+
+  it('keeps gameplay away from cloud models unless allowed, but keeps the run moving', async () => {
+    const h = harness({ llm: { provider: 'openai', model: 'gpt-4o' }, emulator: { director: DIRECTOR_ON } });
+    await directedRun(h);
+    await settle(h);
+    expect(h.llm.calls).toHaveLength(0);
+    expect(h.mock.run?.state).toBe('running');
+    expect(h.notifications.some((n) => /can't make the calls/.test(n.text))).toBe(true);
+  });
+
+  it('respects the hourly decision budget', async () => {
+    const h = harness({ emulator: { director: { ...DIRECTOR_ON, maxDecisionsPerHour: 1 } }, llmReply: decision(null, null) });
+    await directedRun(h);
+    await settle(h);
+    h.mock.simulateTurn({ observation: 'Are you a boy or a girl?' });
+    await settle(h);
+    expect(h.llm.calls).toHaveLength(1);
+    expect(h.plugin.getSnapshot().director.note).toMatch(/budget/);
+    expect(h.mock.run?.state).toBe('running');
+  });
+
+  it('does nothing to runs it does not direct', async () => {
+    const h = harness({ llmReply: decision('x', 'y') });
+    await h.plugin.pollOnce();
+    await runTool(h, 'emulator_ai_start_run', { game: 'firered', step_through: true });
+    await settle(h);
+    expect(h.llm.calls).toHaveLength(0);
+    expect(h.mock.run?.state).toBe('waiting_for_step');
+  });
+
+  it('turning it on asks first and is saved', async () => {
+    const h = harness();
+    const declined = await runTool(h, 'emulator_ai_set_director', { enabled: true }, toolCtx(false));
+    expect(declined.ok).toBe(false);
+    const accepted = await runTool(h, 'emulator_ai_set_director', { enabled: true }, toolCtx(true));
+    expect(accepted.ok).toBe(true);
+    expect(h.persisted.at(-1)).toMatchObject({ director: { enabled: true } });
+    const off = await runTool(h, 'emulator_ai_set_director', { enabled: false }, toolCtx(false));
+    expect(off.ok).toBe(true);
+  });
+
+  it('reads model replies safely', () => {
+    expect(parseDecision('```json\n{"direction": "Pick Charmander.", "commentary": null}\n```')).toEqual({
+      direction: 'Pick Charmander.',
+      commentary: null,
+    });
+    expect(parseDecision('I think we should go left!')).toEqual({ direction: null, commentary: 'I think we should go left!' });
+    expect(parseDecision('{"direction": "none", "commentary": "null"}')).toEqual({ direction: null, commentary: null });
+  });
+
+  it('routes "you play" phrases to director mode, but not "let me play"', async () => {
+    const names = harness().plugin.tools().map((t) => t.name);
+    expect(await routed('You play the game, I will watch.', names)).toMatchObject({
+      name: 'emulator_ai_set_director',
+      args: { enabled: true },
+    });
+    expect(await routed('Stop directing', names)).toMatchObject({ name: 'emulator_ai_set_director', args: { enabled: false } });
+    expect((await routed('let me play', names))?.name).not.toBe('emulator_ai_set_director');
+  });
+});
+
+describe('personality description', () => {
+  it('includes the user\'s own notes', async () => {
+    const { describePersonality } = await import('../core/personality');
+    const text = describePersonality({ ...DEFAULT_CONFIG.personality, notes: 'Hates losing. Names everything after snacks.' });
+    expect(text).toMatch(/Names everything after snacks/);
+    expect(text).toMatch(/^LYLA is /);
   });
 });

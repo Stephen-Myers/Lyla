@@ -87,6 +87,8 @@ export class MockEmulatorAi {
 
   readonly requests: Array<{ method: string; path: string; body: unknown; auth: string | null }> = [];
   readonly messages: string[] = [];
+  /** game_notes from the last /run/start, if any. */
+  lastGameNotes: string | null = null;
   events: MockEvent[] = [];
   generation = 1;
   run: MockRun | null = null;
@@ -407,7 +409,8 @@ export class MockEmulatorAi {
         this.runCounter++;
         this.run = {
           active: true,
-          state: 'running',
+          // Step-through waits before every turn, including the first.
+          state: body.step_through ? 'waiting_for_step' : 'running',
           run_id: `run-${this.runCounter}`,
           mode,
           goal,
@@ -417,6 +420,7 @@ export class MockEmulatorAi {
           current_step: 0,
           started_at: now,
         };
+        this.lastGameNotes = typeof body.game_notes === 'string' ? body.game_notes : null;
         this.emit('run.started', 'Run started', { run_id: this.run.run_id, run: { ...this.run } });
         return { data: { accepted: true, run: { ...this.run, last_run: null } } };
       }

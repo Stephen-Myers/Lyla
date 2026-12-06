@@ -55,6 +55,23 @@ export interface PluginLogger {
  */
 export type { MockIntentRouter };
 
+/** LYLA's current personality, as the user set it in Settings. */
+export interface PluginPersona {
+  name: string;
+  nickname: string;
+  /** 0-100 sliders. */
+  humor: number;
+  sarcasm: number;
+  verbosity: number;
+  formality: number;
+  proactivity: number;
+  playful: boolean;
+  /** The user's own description of LYLA. */
+  notes: string;
+  /** All of the above in plain words, ready for a prompt. */
+  description: string;
+}
+
 /** What LYLA gives a plugin. Plugins never reach into LYLA directly. */
 export interface PluginContext {
   readonly pluginId: string;
@@ -64,6 +81,8 @@ export interface PluginContext {
   getSettings(): unknown;
   /** Persist new settings, for example after a voice command changed a mode. */
   saveSettings(settings: unknown): void;
+  /** LYLA's personality right now. Added in LYLA 0.2; check it exists before calling. */
+  getPersona?(): PluginPersona;
   getLlmConfig(): LlmConfig;
   getVisionConfig(): VisionConfig;
   /** A fresh provider from LYLA's model-provider abstraction. */

@@ -167,6 +167,19 @@ export function SettingsModal({
             </label>
           </div>
 
+          <div className="field">
+            <label>Personality notes (optional)</label>
+            <textarea
+              rows={3}
+              maxLength={1500}
+              value={draft.personality.notes ?? ''}
+              placeholder="Describe her in your own words: favorite things, quirks, how bold or cautious she is. Plugins like Emulator AI use this too."
+              onChange={(e) =>
+                setDraft({ ...draft, personality: { ...draft.personality, notes: e.target.value } })
+              }
+            />
+          </div>
+
           <h2 style={{ marginTop: '0.5rem' }}>Voice (ElevenLabs)</h2>
 
           <div className="field">

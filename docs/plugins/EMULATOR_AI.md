@@ -49,7 +49,12 @@ Settings are saved with the rest of LYLA's config in `%APPDATA%/lyla/lyla-config
 | `supervision.maxModelRequestsPerHour` | 30 | Model and vision calls the supervisor may make per hour |
 | `supervision.maxInterventionsPerHour` | 6 | Autonomous hints per hour |
 | `supervision.useVision` | `true` | Read the game screenshot with the vision model when allowed |
-| `supervision.allowCloudModels` | `false` | Let OpenAI or Anthropic see screenshots and gameplay history |
+| `supervision.allowCloudModels` | `false` | Let OpenAI or Anthropic see screenshots and gameplay history (also applies to Director mode) |
+| `director.enabled` | `false` | Director mode: LYLA is the player (see below) |
+| `director.checkInSeconds` | 180 | LYLA weighs in at least this often, even without a key moment |
+| `director.maxDecisionsPerHour` | 30 | Model calls Director mode may make per hour |
+| `director.commentary` | `true` | In-character comments in the chat, spoken unless `spokenUpdates` is `off` |
+| `runNotes` | empty | Added to the game notes of every run LYLA starts, after the profile's own notes |
 
 ## Using it
 
@@ -71,6 +76,7 @@ Ask LYLA in the chat, or by voice once speech input exists (see Voice below).
 | "Which games can you play?" | `emulator_ai_list_profiles` | Saved profiles |
 | "Switch to advisory supervision." | `emulator_ai_set_supervision` | Autonomous asks you to confirm first |
 | "Send that hint." / "Dismiss that hint." | `emulator_ai_review_suggestion` | Approve or drop an advisory suggestion |
+| "You play." / "Take over the game." / "Stop directing." | `emulator_ai_set_director` | Director mode on or off. Turning it on asks you to confirm first |
 
 Each tool maps to one validated operation. The model never writes URLs, HTTP requests, or controller input. Request bodies are built from fixed fields and checked against the API limits before they are sent: mode `agent` or `team`, goal up to 4000 characters, message up to 2000, `max_steps` from 1 to 999.
 
@@ -84,9 +90,30 @@ Spoken updates use LYLA's existing text-to-speech (Settings → Voice). They pla
 
 With the **Mock** LLM provider, the phrases in the table above are routed to the right tools offline. Real models pick the tools from their descriptions.
 
+## Director mode: LYLA is the player
+
+In Director mode LYLA makes the player's decisions and the Emulator AI team carries them out, like the "AI plays the game" videos. Her personality decides how she plays: the sliders and **Personality notes** in Settings → Personality (for example "loves fire types, names everything after snacks, reckless in battle").
+
+How it works:
+
+1. Runs LYLA starts in Director mode use Emulator AI's **step-through**: the team waits before every turn. The game notes tell the team that LYLA is the player and that her messages carry her decisions.
+2. Each time the team waits, LYLA reads the turns since the last pause and checks for a **key moment**. These are the start of the run, a choice on screen (name entry, boy or girl, starter, yes or no, character look), the team getting stuck, a battle starting, reaching a new place, or a check-in every `checkInSeconds`. This check is plain text matching and costs no model calls.
+3. At a key moment, LYLA reads the screenshot (when allowed) and decides in character. She sends a direction to the team as a Team Message starting with "LYLA (the player) decides:" and makes a short in-character comment in the chat, spoken if spoken updates are on.
+4. She releases the turn. Ordinary turns are released right away, so the game keeps moving.
+
+Rules that still hold: her directions are goals in plain words, never button presses (anything that reads as controller input is dropped), and the team still reads the screen and presses the buttons. Decisions are limited to `maxDecisionsPerHour`; past that the team plays on its own until the budget frees up. With a cloud model and `allowCloudModels` off, LYLA can't direct: she says so once and keeps releasing turns.
+
+Notes:
+
+- Emulator AI's API has no way to stop at a choice and ask LYLA directly. Her direction reaches the team before its next turn, so a choice that appears and is answered within one turn can be missed.
+- Turning Director mode on during a run that was not started turn by turn takes effect on the next run.
+- Any step-through run is driven by LYLA while Director mode is on, including one started from Emulator AI's own window.
+
 ## Supervision modes
 
 The supervisor reviews the active run every `intervalMs`. It reads the run's events and looks for the following:
+
+Supervision applies to runs that are playing on their own. While a run waits between turns (step-through, including Director mode), the supervisor does not review it.
 
 - the same buttons for 4 or more turns in a row
 - the same team instruction repeated
@@ -199,6 +226,7 @@ Everything lives in `plugins/emulator-ai/`. Its source imports only *types* from
 | `src/client.ts` | Typed HTTP client, request validation, error mapping |
 | `src/plugin.ts` | Connection, polling, backoff, events, operations, UI actions |
 | `src/supervisor.ts` | Supervision modes, limits, model and vision use |
+| `src/director.ts` | Director mode: key-moment detection, in-character decisions, step release |
 | `src/analysis.ts` | Profile matching, loop detection, hint guards |
 | `src/tools.ts` | LLM tools |
 | `src/mockIntents.ts` | Phrase routing for the Mock brain |

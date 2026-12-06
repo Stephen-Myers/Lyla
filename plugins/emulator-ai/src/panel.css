@@ -135,3 +135,28 @@
   max-height: none;
   overflow-y: visible;
 }
+
+.emu-director {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.5rem 0.6rem;
+  border-radius: 10px;
+  border: 1px solid rgba(26, 215, 181, 0.35);
+  background: rgba(26, 215, 181, 0.06);
+}
+
+.emu-director .emu-row {
+  cursor: pointer;
+}
+
+.emu-decision {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.8rem;
+}
+
+.emu-help {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--text-dim);
+}

@@ -28,6 +28,8 @@ export interface PersonalityConfig {
   lylaMode: boolean;
   nickname: string;
   speakingSpeed: number;
+  /** The user's own description of LYLA's character: tastes, quirks, how bold she is. */
+  notes: string;
 }
 
 export interface VoiceConfig {

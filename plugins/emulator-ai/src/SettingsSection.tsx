@@ -1,6 +1,6 @@
 import type { PluginSettingsProps } from '../../../plugin-sdk';
-import { mergeSettings } from './settings';
-import type { EmulatorAiSettings, EmulatorAiSupervisionConfig } from './types';
+import { RUN_NOTES_MAX, mergeSettings } from './settings';
+import type { EmulatorAiDirectorConfig, EmulatorAiSettings, EmulatorAiSupervisionConfig } from './types';
 
 /** Emulator AI fields, shown under the plugin's toggle in LYLA's Settings. */
 export function EmulatorAiSettingsSection({ settings, onChange }: PluginSettingsProps) {
@@ -8,6 +8,7 @@ export function EmulatorAiSettingsSection({ settings, onChange }: PluginSettings
   const setEmu = (patch: Partial<EmulatorAiSettings>) => onChange({ ...emu, ...patch });
   const setSup = (patch: Partial<EmulatorAiSupervisionConfig>) =>
     setEmu({ supervision: { ...emu.supervision, ...patch } });
+  const setDir = (patch: Partial<EmulatorAiDirectorConfig>) => setEmu({ director: { ...emu.director, ...patch } });
   const seconds = (ms: number) => Math.round(ms / 1000);
 
   return (
@@ -74,6 +75,70 @@ export function EmulatorAiSettingsSection({ settings, onChange }: PluginSettings
           <option value="important">Important only (run start/end, stuck, hints)</option>
           <option value="all">All (also turn summaries, at most every 30s)</option>
         </select>
+      </div>
+
+      <div className="field">
+        <label>
+          <input
+            type="checkbox"
+            checked={emu.director.enabled}
+            onChange={(e) => setDir({ enabled: e.target.checked })}
+          />{' '}
+          Director mode: LYLA is the player
+        </label>
+        <p className="emu-help">
+          Runs go turn by turn. At key moments (character creation, names, choices, battles, new places, getting
+          stuck) LYLA decides in character what the team does next. Her personality, including your Personality
+          notes, shapes those choices. The Emulator AI team still reads the screen and presses the buttons.
+        </p>
+      </div>
+
+      {emu.director.enabled && (
+        <>
+          <div className="field">
+            <label>Check in at least every (s)</label>
+            <input
+              type="number"
+              min={30}
+              max={3600}
+              value={emu.director.checkInSeconds}
+              onChange={(e) => setDir({ checkInSeconds: Math.max(30, Number(e.target.value) || 180) })}
+            />
+          </div>
+
+          <div className="field">
+            <label>Max decisions per hour</label>
+            <input
+              type="number"
+              min={1}
+              max={240}
+              value={emu.director.maxDecisionsPerHour}
+              onChange={(e) => setDir({ maxDecisionsPerHour: Math.max(1, Number(e.target.value) || 30) })}
+            />
+          </div>
+
+          <div className="field">
+            <label>
+              <input
+                type="checkbox"
+                checked={emu.director.commentary}
+                onChange={(e) => setDir({ commentary: e.target.checked })}
+              />{' '}
+              Comment on the game in character (spoken unless spoken updates are off)
+            </label>
+          </div>
+        </>
+      )}
+
+      <div className="field">
+        <label>Run notes (added to every run)</label>
+        <textarea
+          rows={4}
+          maxLength={RUN_NOTES_MAX}
+          value={emu.runNotes}
+          placeholder="Notes the Emulator AI team gets at the start of every run, alongside the game profile's own notes."
+          onChange={(e) => setEmu({ runNotes: e.target.value })}
+        />
       </div>
 
       <div className="field">

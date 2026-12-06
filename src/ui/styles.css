@@ -510,7 +510,8 @@ button {
 }
 
 .field input,
-.field select {
+.field select,
+.field textarea {
   border-radius: 10px;
   border: 1px solid var(--panel-border);
   background: rgba(4, 10, 20, 0.8);
@@ -802,3 +803,9 @@ button {
 }
 
 .plugin-message.error { color: var(--rose); }
+
+.field textarea {
+  resize: vertical;
+  font: inherit;
+  color: inherit;
+}

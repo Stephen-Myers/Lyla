@@ -1,7 +1,7 @@
 {
   "id": "emulator-ai",
   "name": "Emulator AI",
-  "version": "1.0.0",
+  "version": "1.1.1",
   "description": "Start, watch, and coach Emulator AI, a separate app whose local AI agents play Game Boy Advance games in mGBA.",
   "author": "Stephen Myers",
   "homepage": "https://github.com/Stephen-Myers/Lyla",

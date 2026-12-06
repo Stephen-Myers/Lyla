@@ -231,6 +231,44 @@ export function EmulatorAiPanel({ snapshot }: { snapshot: EmulatorAiSnapshot | n
         </>
       )}
 
+      <div className="emu-director">
+        <label className="emu-row">
+          <input
+            type="checkbox"
+            checked={Boolean(snapshot.director?.enabled)}
+            disabled={busy != null}
+            onChange={(e) => {
+              const enabled = e.target.checked;
+              if (enabled && !window.confirm('Let LYLA make the in-game decisions and send them to the team on her own?')) {
+                return;
+              }
+              void run('setDirector', { enabled });
+            }}
+          />
+          <span>Director · LYLA is the player</span>
+          {snapshot.director?.thinking && <span className="emu-sub">thinking…</span>}
+        </label>
+        {snapshot.director?.enabled && (
+          <div className="emu-sub">
+            {snapshot.director.directing
+              ? `Directing this run · ${snapshot.director.decisionsThisHour} decisions this hour`
+              : 'Takes over the next run (turn by turn).'}
+          </div>
+        )}
+        {snapshot.director?.lastDecision && (
+          <div className="emu-decision">
+            <div className="emu-sub">
+              Step {snapshot.director.lastDecision.step ?? '?'} · {snapshot.director.lastDecision.reason}
+            </div>
+            {snapshot.director.lastDecision.direction && <div>“{snapshot.director.lastDecision.direction}”</div>}
+            {snapshot.director.lastDecision.commentary && (
+              <div className="emu-sub">{snapshot.director.lastDecision.commentary}</div>
+            )}
+          </div>
+        )}
+        {snapshot.director?.note && <div className="emu-warn">{snapshot.director.note}</div>}
+      </div>
+
       <div className="emu-row">
         <label className="emu-sub" htmlFor="emu-supervision">
           Supervision

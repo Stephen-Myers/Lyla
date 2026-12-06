@@ -8,7 +8,7 @@ import type {
 } from './types';
 import { configFromSettings, settingsFromConfig } from './settings';
 import { EmulatorAiClient, EmulatorAiError, type FetchLike } from './client';
-import { ACTIVE_RUN_STATES, CLIENT_ERROR_CODES, ERROR_CODES, SUPPORTED_API_VERSION } from './endpoints';
+import { ACTIVE_RUN_STATES, CLIENT_ERROR_CODES, ERROR_CODES, FIELD_LIMITS, SUPPORTED_API_VERSION } from './endpoints';
 import {
   digestEvents,
   looksLikeRawControllerInput,
@@ -18,6 +18,7 @@ import {
 } from './analysis';
 import type { Capabilities, EmulatorEvent, Health, HistoryRun, Profile, Screenshot, Status } from './schemas';
 import { Supervisor, describeScreenshot, eventsForRun, type ReviewOutcome } from './supervisor';
+import { Director } from './director';
 import { createEmulatorAiTools } from './tools';
 import { ClarificationNeeded, friendlyError } from './errors';
 
@@ -49,6 +50,7 @@ export class EmulatorAiPlugin implements LylaPlugin<EmulatorAiSnapshot> {
   private config: EmulatorAiConfig;
   readonly client: EmulatorAiClient;
   readonly supervisor: Supervisor;
+  readonly director: Director;
 
   private connection: EmulatorConnectionState = 'disabled';
   private connectionDetail: string | null = null;
@@ -98,6 +100,24 @@ export class EmulatorAiPlugin implements LylaPlugin<EmulatorAiSnapshot> {
       changed: () => this.changed(),
       now: options.now,
     });
+    this.director = new Director({
+      ctx,
+      getConfig: () => this.config.director,
+      getStatus: () => this.status,
+      getEvents: () => this.events,
+      fetchScreenshot: () => this.refreshScreenshot(true),
+      modelAccess: () => this.supervisor.modelAccess(),
+      visionAccess: () => this.supervisor.visionAccess(),
+      deliver: async (message) => {
+        await this.deliverMessage(message);
+      },
+      step: async () => {
+        await this.client.stepRun();
+      },
+      say: (text, important) => this.say(text, important),
+      changed: () => this.changed(),
+      now: options.now,
+    });
     if (!this.config.enabled) this.connection = 'disabled';
   }
 
@@ -125,6 +145,9 @@ export class EmulatorAiPlugin implements LylaPlugin<EmulatorAiSnapshot> {
       'Emulator AI plugin: a separate app whose own AI agents play GBA games. You supervise it; you never press buttons or replace its agents.',
       'Use the emulator_ai_* tools for game requests ("start playing", "pause the game", "tell the team...", "what are the agents doing", "why is it stuck").',
       'If several game profiles match, ask the user which one. Hints to the team are strategy in plain language, never button sequences.',
+      this.config.director.enabled
+        ? 'Director mode is ON: you are the player. Runs go turn by turn and you make the in-game choices (names, character, partners, risks) in character, at key moments. Use emulator_ai_set_director to turn it off.'
+        : 'Director mode is off. If the user wants you to be the player and make the in-game choices yourself, use emulator_ai_set_director.',
       `Emulator AI connection: ${this.connection}${run?.active ? `; run ${run.state} (${run.mode ?? 'unknown'} mode, step ${run.current_step ?? '?'})` : '; no active run'}. Supervision: ${this.config.supervision.mode}.`,
     ];
   }
@@ -234,6 +257,7 @@ export class EmulatorAiPlugin implements LylaPlugin<EmulatorAiSnapshot> {
       })),
       supervision: { ...sup, mode: this.config.supervision.mode },
       suggestions: this.supervisor.getSuggestions(),
+      director: this.director.getState(),
       preferredMode: this.preferredMode,
       screenshotAt: this.screenshot?.captured_at ?? null,
       updatedAt: this.updatedAt,
@@ -285,6 +309,9 @@ export class EmulatorAiPlugin implements LylaPlugin<EmulatorAiSnapshot> {
       case 'setMode':
         if (a.mode !== 'agent' && a.mode !== 'team') return { ok: false, message: 'Mode must be agent or team.' };
         return { ok: true, message: this.setPreferredMode(a.mode) };
+      case 'setDirector':
+        if (typeof a.enabled !== 'boolean') return { ok: false, message: 'enabled must be true or false.' };
+        return { ok: true, message: this.setDirector(a.enabled) };
       case 'setSupervision':
         if (a.mode !== 'passive' && a.mode !== 'advisory' && a.mode !== 'autonomous') {
           return { ok: false, message: 'Unknown supervision mode.' };
@@ -337,6 +364,8 @@ export class EmulatorAiPlugin implements LylaPlugin<EmulatorAiSnapshot> {
 
   /** Poll interval while connected; exponential backoff while not. */
   nextDelay(): number {
+    // While LYLA directs, a waiting turn should be picked up quickly.
+    if (this.connection === 'connected' && this.director.getState().directing) return 500;
     if (this.connection === 'connected') return Math.max(500, this.config.pollIntervalMs);
     const base = Math.max(1000, this.config.pollIntervalMs);
     const delay = base * 2 ** Math.min(this.failures, 8);
@@ -366,6 +395,7 @@ export class EmulatorAiPlugin implements LylaPlugin<EmulatorAiSnapshot> {
       await this.pollEvents();
       await this.refreshStatus();
       if (this.status?.run?.active) await this.refreshScreenshot(false);
+      void this.director.onStatus();
       this.failures = 0;
       this.changed();
     } catch (error) {
@@ -643,11 +673,14 @@ export class EmulatorAiPlugin implements LylaPlugin<EmulatorAiSnapshot> {
     const mode =
       input.mode ??
       (this.preferredModeChosen || !profile ? this.preferredMode : asRunMode(profile.mode) ?? this.preferredMode);
+    const directed = this.config.director.enabled && input.stepThrough !== false;
     const result = await this.client.startRun({
       profile_code: profile?.game_code,
       goal: input.goal,
       mode,
-      step_through: input.stepThrough,
+      // LYLA directs by stepping through the run turn by turn.
+      step_through: directed ? true : input.stepThrough,
+      game_notes: this.composeGameNotes(profile, directed),
     });
     await this.refreshStatus().catch(() => null);
     this.changed();
@@ -681,6 +714,53 @@ export class EmulatorAiPlugin implements LylaPlugin<EmulatorAiSnapshot> {
     const note =
       resolved === 'pause' ? ' It pauses at the next turn boundary.' : resolved === 'stop' ? ' The run is winding down.' : '';
     return `${verb}; the run is now ${state.replace(/_/g, ' ')}.${note}`;
+  }
+
+  /**
+   * Game notes for a new run: the profile's own notes, the user's run notes,
+   * and, when LYLA directs, how the team should treat her decisions.
+   * Undefined keeps Emulator AI's default (the profile notes).
+   */
+  composeGameNotes(profile: Profile | undefined, directed: boolean): string | undefined {
+    const own = this.config.runNotes.trim();
+    if (!own && !directed) return undefined;
+    const name = this.ctx.getPersona?.().name ?? 'LYLA';
+    const parts = [
+      profile?.notes?.trim() ?? '',
+      own ? `Run notes:\n${own}` : '',
+      directed
+        ? `${name} is the player for this run. She makes the in-game choices (names, character, looks, partners, how boldly to play) and sends them as team messages starting with "${name} (the player) decides:". Follow her decisions; you read the screen and handle the controls.`
+        : '',
+    ].filter(Boolean);
+    return parts.join('\n\n').slice(0, FIELD_LIMITS.gameNotesMaxChars);
+  }
+
+  setDirector(enabled: boolean): string {
+    this.config = { ...this.config, director: { ...this.config.director, enabled } };
+    this.ctx.saveSettings(settingsFromConfig(this.config));
+    this.changed();
+    if (!enabled) {
+      return this.status?.run?.active && this.status.run.step_through
+        ? 'Director mode is off. This run still waits before each turn; say "continue" to release turns, or stop it and start a normal run.'
+        : 'Director mode is off. The team makes its own choices again.';
+    }
+    const run = this.status?.run;
+    return run?.active && !run.step_through
+      ? 'Director mode is on. This run was not started turn by turn, so I take over from the next run.'
+      : run?.active
+        ? 'Director mode is on. I am making the calls from the next turn.'
+        : 'Director mode is on. Start a run and I will make the in-game choices.';
+  }
+
+  /** LYLA speaks in the conversation: commentary and director notices. */
+  private say(text: string, important: boolean): void {
+    const spoken = this.config.spokenUpdates;
+    this.ctx.notify({
+      pluginId: this.id,
+      text,
+      importance: important ? 'important' : 'info',
+      speak: spoken !== 'off',
+    });
   }
 
   setPreferredMode(mode: EmulatorRunMode): string {
