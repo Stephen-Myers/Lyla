@@ -55,6 +55,7 @@ Settings are saved with the rest of LYLA's config in `%APPDATA%/lyla/lyla-config
 | `director.maxDecisionsPerHour` | 30 | Model calls Director mode may make per hour |
 | `director.commentary` | `true` | In-character comments in the chat, spoken unless `spokenUpdates` is `off` |
 | `runNotes` | empty | Added to the game notes of every run LYLA starts, after the profile's own notes |
+| `gameSheets` | empty | Character creation sheets as JSON (see [Character creation sheets](#character-creation-sheets)). Stored only in your own config |
 
 ## Using it
 
@@ -108,6 +109,35 @@ Notes:
 - Emulator AI's API has no way to stop at a choice and ask LYLA directly. Her direction reaches the team before its next turn, so a choice that appears and is answered within one turn can be missed.
 - Turning Director mode on during a run that was not started turn by turn takes effect on the next run.
 - Any step-through run is driven by LYLA while Director mode is on, including one started from Emulator AI's own window.
+
+### Character creation sheets
+
+Some games have character creation menus that are hard to look up. You can give the plugin a sheet for such a game: each page's options in the order the game shows them. No game's data ships with the plugin. Sheets are JSON in **Settings → Emulator AI → Character creation sheets** (shown when Director mode is on), saved in your own config. For example, for a made-up game:
+
+```json
+[{
+  "title": "Sample Quest",
+  "match": ["sample quest"],
+  "menus": [
+    { "prompt": "Choose a character", "options": ["Male", "Female"] },
+    { "prompt": "Choose a hair color", "options": ["Brown", "Blonde", "Black", "Pink"] },
+    { "prompt": "Choose a jacket color", "options": ["Red", "Black", "Navy", "Pink"], "match": ["coat color"] }
+  ]
+}]
+```
+
+- `title`: the game's name, shown in Settings and to the team.
+- `match`: words that appear in the game's profile title in Emulator AI, the emulator's game title, or the profile code. Use the profile title, since a ROM may report a different game in its header. Defaults to the title.
+- `menus`: in the order the game asks. `prompt` is the page title as the game shows it; `options` are in on-screen order. A page counts as on screen when its prompt appears, or the prompt without "Choose a" when that leaves two or more words ("hair color"). `match` adds more phrases. "color" and "colour" count as the same.
+
+How a sheet is used:
+
+- **The team** gets the sheet in its game notes on every run, Director mode or not. Each page opens showing its first option, and each RIGHT press moves to the next one, so option 10 takes 9 RIGHT presses. (Seen in a real run: one RIGHT press from the first option gave the second.) On these pages the team presses RIGHT once per turn, never presses RIGHT and A in the same turn, and presses A only once the count is reached. Settings shows each sheet with this explanation.
+- **LYLA**, in Director mode, picks her whole look in character when the run starts, so the team has it before the first page. Her picks go to the team with where each option is, for example "Choose a hair color": Pink (option 4 of 4, 3 RIGHT presses on this screen). The picks may use the page's name or a short name such as "gender", "skin" or "hair". Picks that aren't real options are dropped. Her decisions, her picks and each reminder are written to LYLA's log, so a run can be checked against what the team did.
+- **At each page**, the plugin reminds the team of her pick for that page and the next one, with counts. This costs no model calls. If her start plan left a page out, she decides that page on the spot. Moving the cursor on the same page doesn't trigger anything new.
+- **After character creation**, she goes back to key moments only. A page only counts when the team reports seeing it, not when its plans mention one (its plans repeat LYLA's picks long before the pages appear). In team mode that report is an object: the page title is in its `visible_text`, and the turn's `evaluation` names the page it moved on to. When a turn mentions two pages, the one mentioned last is the one on screen. Creation is over after 3 turns with no page once every page has been seen, or after 12 turns with no page. The panel shows which phase she is in.
+
+Why the plan comes first: LYLA learns which page is on screen from the team's report of a turn it has already played. On these pages the team often confirms straight away, so a pick sent only when a page is spotted can arrive too late.
 
 ## Supervision modes
 
@@ -227,6 +257,7 @@ Everything lives in `plugins/emulator-ai/`. Its source imports only *types* from
 | `src/plugin.ts` | Connection, polling, backoff, events, operations, UI actions |
 | `src/supervisor.ts` | Supervision modes, limits, model and vision use |
 | `src/director.ts` | Director mode: key-moment detection, in-character decisions, step release |
+| `src/games.ts` | Character creation sheets: parsing the settings JSON, matching games and pages, press counts |
 | `src/analysis.ts` | Profile matching, loop detection, hint guards |
 | `src/tools.ts` | LLM tools |
 | `src/mockIntents.ts` | Phrase routing for the Mock brain |

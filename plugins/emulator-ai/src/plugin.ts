@@ -19,6 +19,7 @@ import {
 import type { Capabilities, EmulatorEvent, Health, HistoryRun, Profile, Screenshot, Status } from './schemas';
 import { Supervisor, describeScreenshot, eventsForRun, type ReviewOutcome } from './supervisor';
 import { Director } from './director';
+import { MENU_RULE, findGameSheet, parseGameSheets, sheetForTeam } from './games';
 import { createEmulatorAiTools } from './tools';
 import { ClarificationNeeded, friendlyError } from './errors';
 
@@ -116,6 +117,11 @@ export class EmulatorAiPlugin implements LylaPlugin<EmulatorAiSnapshot> {
       },
       say: (text, important) => this.say(text, important),
       changed: () => this.changed(),
+      getSheets: () => parseGameSheets(this.config.gameSheets).sheets,
+      profileTitle: () => {
+        const code = this.status?.run?.profile_code;
+        return (code && this.profiles.find((p) => p.game_code === code)?.game_title) || null;
+      },
       now: options.now,
     });
     if (!this.config.enabled) this.connection = 'disabled';
@@ -718,18 +724,30 @@ export class EmulatorAiPlugin implements LylaPlugin<EmulatorAiSnapshot> {
 
   /**
    * Game notes for a new run: the profile's own notes, the user's run notes,
+   * a built-in sheet of the game's character options when it is a known game,
    * and, when LYLA directs, how the team should treat her decisions.
    * Undefined keeps Emulator AI's default (the profile notes).
    */
   composeGameNotes(profile: Profile | undefined, directed: boolean): string | undefined {
     const own = this.config.runNotes.trim();
-    if (!own && !directed) return undefined;
+    const sheet = findGameSheet(
+      parseGameSheets(this.config.gameSheets).sheets,
+      profile?.game_title,
+      profile?.game_code,
+      this.status?.emulator?.game_title,
+    );
+    if (!own && !directed && !sheet) return undefined;
     const name = this.ctx.getPersona?.().name ?? 'LYLA';
     const parts = [
       profile?.notes?.trim() ?? '',
+      sheet ? sheetForTeam(sheet) : '',
       own ? `Run notes:\n${own}` : '',
       directed
-        ? `${name} is the player for this run. She makes the in-game choices (names, character, looks, partners, how boldly to play) and sends them as team messages starting with "${name} (the player) decides:". Follow her decisions; you read the screen and handle the controls.`
+        ? `${name} is the player for this run. She makes the in-game choices (names, character, looks, partners, how boldly to play) and sends them as team messages starting with "${name} (the player) decides:". Follow her decisions; you read the screen and handle the controls.${
+            sheet
+              ? ` For character creation she sends her pick for each menu with where it is (for example "option 10 of 10, 9 moves from the first option"). Use the option she names for that menu, not the default. ${MENU_RULE}`
+              : ''
+          }`
         : '',
     ].filter(Boolean);
     return parts.join('\n\n').slice(0, FIELD_LIMITS.gameNotesMaxChars);

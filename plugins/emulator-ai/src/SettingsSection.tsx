@@ -1,6 +1,24 @@
 import type { PluginSettingsProps } from '../../../plugin-sdk';
 import { RUN_NOTES_MAX, mergeSettings } from './settings';
 import type { EmulatorAiDirectorConfig, EmulatorAiSettings, EmulatorAiSupervisionConfig } from './types';
+import { GAME_SHEETS_MAX, parseGameSheets, pressesFor, type GameSheet } from './games';
+
+/** "Pink (option 10), that is 9 RIGHT presses on the "Choose a hair color" screen." */
+function exampleFor(sheet: GameSheet): string {
+  const menu = sheet.menus.reduce((a, b) => (b.options.length > a.options.length ? b : a));
+  const option = menu.options[menu.options.length - 1];
+  const n = pressesFor(menu, option);
+  return `${option} (option ${n + 1}) is ${n} RIGHT press${n === 1 ? '' : 'es'} on the "${menu.prompt}" screen.`;
+}
+
+const SHEET_EXAMPLE = `[{
+  "title": "My game",
+  "match": ["my game"],
+  "menus": [
+    { "prompt": "Choose a character", "options": ["Male", "Female"] },
+    { "prompt": "Choose a hair color", "options": ["Brown", "Blonde", "Pink"] }
+  ]
+}]`;
 
 /** Emulator AI fields, shown under the plugin's toggle in LYLA's Settings. */
 export function EmulatorAiSettingsSection({ settings, onChange }: PluginSettingsProps) {
@@ -10,6 +28,7 @@ export function EmulatorAiSettingsSection({ settings, onChange }: PluginSettings
     setEmu({ supervision: { ...emu.supervision, ...patch } });
   const setDir = (patch: Partial<EmulatorAiDirectorConfig>) => setEmu({ director: { ...emu.director, ...patch } });
   const seconds = (ms: number) => Math.round(ms / 1000);
+  const sheets = parseGameSheets(emu.gameSheets);
 
   return (
     <>
@@ -127,6 +146,41 @@ export function EmulatorAiSettingsSection({ settings, onChange }: PluginSettings
               Comment on the game in character (spoken unless spoken updates are off)
             </label>
           </div>
+
+          <div className="field">
+            <label>Character creation sheets (JSON, optional)</label>
+            <textarea
+              rows={5}
+              maxLength={GAME_SHEETS_MAX}
+              value={emu.gameSheets}
+              onChange={(e) => setEmu({ gameSheets: e.target.value })}
+              placeholder={SHEET_EXAMPLE}
+              spellCheck={false}
+            />
+            <p className="emu-help">
+              For games whose character creation options are hard to look up. List each page's options in the order
+              the game shows them; LYLA picks from these and the team is told how many RIGHT presses each one is. A
+              sheet is used when its "match" words appear in the game's profile title in Emulator AI. Saved in your
+              own LYLA settings only.
+            </p>
+            {sheets.error && <p className="emu-warn">{sheets.error}</p>}
+          </div>
+
+          {sheets.sheets.map((sheet) => (
+            <details key={sheet.id} className="emu-help emu-sheet">
+              <summary>{sheet.title}: character creation</summary>
+              <p>
+                LYLA picks her whole look when the run starts. Each page opens showing its first option, and each
+                RIGHT press moves to the next one in the order below. For example, {exampleFor(sheet)} The team
+                presses RIGHT once per turn and confirms with A only when the count is reached.
+              </p>
+              {sheet.menus.map((menu) => (
+                <p key={menu.prompt}>
+                  <strong>{menu.prompt}:</strong> {menu.options.map((o, i) => `${i + 1}. ${o}`).join(', ')}
+                </p>
+              ))}
+            </details>
+          ))}
         </>
       )}
 

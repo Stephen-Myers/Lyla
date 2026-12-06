@@ -160,3 +160,16 @@
   font-size: 0.75rem;
   color: var(--text-dim);
 }
+
+.emu-sheet {
+  margin: 0 0 12px;
+}
+
+.emu-sheet summary {
+  cursor: pointer;
+  color: var(--text);
+}
+
+.emu-sheet p {
+  margin: 6px 0 0;
+}

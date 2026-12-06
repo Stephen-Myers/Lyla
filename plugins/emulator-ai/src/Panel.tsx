@@ -189,6 +189,9 @@ export function EmulatorAiPanel({ snapshot }: { snapshot: EmulatorAiSnapshot | n
                     Pause
                   </button>
                 ))}
+              {state === 'pausing' && (
+                <span className="emu-sub">Pausing: the turn in progress finishes first (up to ~20s).</span>
+              )}
               {can('step_through') && runInfo?.stepThrough && (
                 <button
                   className="chip"
@@ -251,7 +254,11 @@ export function EmulatorAiPanel({ snapshot }: { snapshot: EmulatorAiSnapshot | n
         {snapshot.director?.enabled && (
           <div className="emu-sub">
             {snapshot.director.directing
-              ? `Directing this run · ${snapshot.director.decisionsThisHour} decisions this hour`
+              ? `${
+                  snapshot.director.phase === 'character_creation'
+                    ? 'Character creation: picking each option step by step'
+                    : 'Directing this run at key moments'
+                } · ${snapshot.director.decisionsThisHour} decisions this hour`
               : 'Takes over the next run (turn by turn).'}
           </div>
         )}

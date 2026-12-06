@@ -168,6 +168,30 @@ function str(value: unknown): string | null {
 }
 
 /**
+ * Text from an event field that may be a string, a list, or an object. In
+ * Emulator AI's team mode a turn's observation is an object
+ * ({scene, game_state, visible_text: [...], progress, ...}); visible_text holds
+ * the words on screen, such as a menu's title.
+ */
+export function textOf(value: unknown): string | null {
+  if (typeof value === 'string') return str(value);
+  if (Array.isArray(value)) {
+    const parts = value.map(textOf).filter((v): v is string => Boolean(v));
+    return parts.length ? parts.join(' | ') : null;
+  }
+  if (value && typeof value === 'object') {
+    const o = value as Record<string, unknown>;
+    const parts = [
+      textOf(o.visible_text) ? `On screen: ${textOf(o.visible_text)}` : null,
+      textOf(o.scene),
+      textOf(o.progress),
+    ].filter((v): v is string => Boolean(v));
+    return parts.length ? parts.join(' ') : null;
+  }
+  return null;
+}
+
+/**
  * Read recent decision events and look for loops: the same buttons again and
  * again, the same instruction, Emulator AI's own loop warnings, or errors.
  */
@@ -187,8 +211,9 @@ export function digestEvents(events: EmulatorEvent[], options: { repeatThreshold
   for (const turn of turns) {
     digest.lastObjective = str(turn.data.objective) ?? digest.lastObjective;
     digest.lastStrategy = str(turn.data.strategy) ?? str(turn.data.reasoning) ?? digest.lastStrategy;
-    digest.lastObservation = str(turn.data.observation) ?? digest.lastObservation;
-    digest.lastOutcome = str(turn.data.outcome) ?? str(turn.data.evaluation) ?? digest.lastOutcome;
+    digest.lastObservation = textOf(turn.data.observation) ?? digest.lastObservation;
+    // evaluation carries the evidence ("moved to the next menu"); outcome is often just "success".
+    digest.lastOutcome = str(turn.data.evaluation) ?? str(turn.data.outcome) ?? digest.lastOutcome;
   }
 
   const actionRuns = turns.map((t) => ({

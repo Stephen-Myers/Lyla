@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { LlmProviderId, LylaConfig, PluginInfo, VisionMode } from '@shared/types';
 import type { LoadedPlugin } from '../plugins';
 import { PluginsSection } from './PluginsSection';
@@ -35,8 +35,25 @@ export function SettingsModal({
     });
   }
 
+  // Esc or a click outside the card leaves like Cancel: changes are not saved.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   return (
-    <div className="settings-overlay" role="dialog" aria-modal>
+    <div
+      className="settings-overlay"
+      role="dialog"
+      aria-modal
+      // mousedown, so a text selection dragged out of the card does not close it
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
       <div className="settings-card">
         <h2>Settings</h2>
         <div className="settings-grid">

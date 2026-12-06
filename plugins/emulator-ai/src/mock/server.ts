@@ -138,7 +138,11 @@ export class MockEmulatorAi {
     buttons?: string[];
     instruction?: string;
     objective?: string;
+    /** The scene, as the observer describes it. */
     observation?: string;
+    /** Words on screen, such as a menu title. */
+    visibleText?: string[];
+    /** What changed after the turn (the evaluation's evidence). */
     outcome?: string;
     message?: string;
   } = {}): MockEvent | null {
@@ -149,15 +153,23 @@ export class MockEmulatorAi {
     return this.emit('team.turn', turn.message ?? turn.instruction ?? 'Advance the dialog', {
       run_id: this.run.run_id,
       step: this.run.current_step,
-      observation: turn.observation ?? 'A dialog box is open in Oak\'s lab.',
+      // Shaped like the real Emulator AI's team.turn: an object, with the words on screen in visible_text.
+      observation: {
+        scene: turn.observation ?? 'A dialog box is open in Oak\'s lab.',
+        game_state: 'dialogue',
+        visible_text: turn.visibleText ?? [],
+        progress: '',
+        danger: '',
+        uncertainty: '',
+      },
       objective: turn.objective ?? this.run.goal,
       strategy: 'Progress through the dialog.',
       instruction: turn.instruction ?? 'Advance the dialog',
       actions: [{ buttons, hold_ms: 80 }],
       requested_actions: [{ buttons, hold_ms: 80 }],
       executed_actions: [{ buttons, hold_ms: 80 }],
-      outcome: turn.outcome ?? 'The dialog advanced.',
-      evaluation: turn.outcome ?? 'Progress',
+      outcome: 'success',
+      evaluation: turn.outcome ?? 'The dialog advanced.',
       stop: false,
       stop_reason: '',
     });

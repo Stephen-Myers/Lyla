@@ -60,6 +60,8 @@ export interface EmulatorAiConfig {
   director: EmulatorAiDirectorConfig;
   /** Added to the game notes of every run LYLA starts. */
   runNotes: string;
+  /** Character creation sheets as JSON (see games.ts). Kept in the user's config, never shipped. */
+  gameSheets: string;
 }
 
 export type EmulatorConnectionState =
@@ -153,6 +155,8 @@ export interface EmulatorAiSnapshot {
     decisionsThisHour: number;
     lastDecision: EmulatorAiDirectorDecision | null;
     note: string | null;
+    /** 'character_creation' while LYLA picks each creation menu in turn. */
+    phase: 'character_creation' | null;
   };
   preferredMode: EmulatorRunMode;
   screenshotAt: string | null;

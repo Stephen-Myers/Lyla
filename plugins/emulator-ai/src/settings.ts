@@ -1,4 +1,5 @@
 import type { EmulatorAiConfig, EmulatorAiSettings } from './types';
+import { GAME_SHEETS_MAX } from './games';
 
 export const DEFAULT_SETTINGS: EmulatorAiSettings = {
   baseUrl: 'http://127.0.0.1:8765',
@@ -25,6 +26,7 @@ export const DEFAULT_SETTINGS: EmulatorAiSettings = {
     commentary: true,
   },
   runNotes: '',
+  gameSheets: '',
 };
 
 export const RUN_NOTES_MAX = 8000;
@@ -75,6 +77,7 @@ export function mergeSettings(raw: unknown): EmulatorAiSettings {
       commentary: pick(dir.commentary, dd.commentary, isBool),
     },
     runNotes: typeof s.runNotes === 'string' ? s.runNotes.slice(0, RUN_NOTES_MAX) : d.runNotes,
+    gameSheets: typeof s.gameSheets === 'string' ? s.gameSheets.slice(0, GAME_SHEETS_MAX) : d.gameSheets,
   };
 }
 

@@ -10,6 +10,7 @@ import type { PluginContext, PluginNotification } from '../plugin-sdk';
 import { EmulatorAiPlugin } from '../plugins/emulator-ai/src/plugin';
 import { DEFAULT_SETTINGS } from '../plugins/emulator-ai/src/settings';
 import { parseDecision } from '../plugins/emulator-ai/src/director';
+import { findGameSheet, findMenu, parseGameSheets } from '../plugins/emulator-ai/src/games';
 import type { EmulatorAiSettings } from '../plugins/emulator-ai/src/types';
 import { EmulatorAiClient, EmulatorAiError, validateRunStart } from '../plugins/emulator-ai/src/client';
 import { MockEmulatorAi, PNG_1X1_BASE64 } from '../plugins/emulator-ai/src/mock/server';
@@ -942,6 +943,205 @@ describe('director mode', () => {
     await runTool(h, 'emulator_ai_start_run', { game: 'firered' });
     expect(h.mock.lastGameNotes).toBeNull();
     expect(h.mock.run?.step_through).toBe(false);
+  });
+
+  // A made-up game: sheets are user data, supplied through settings.
+  const SAMPLE_SHEETS = JSON.stringify([
+    {
+      title: 'Sample Quest',
+      match: ['sample quest'],
+      menus: [
+        { prompt: 'Choose a character', options: ['Male', 'Female'] },
+        { prompt: 'Choose a skin tone', options: ['Light', 'Tan', 'Medium', 'Deep'] },
+        {
+          prompt: 'Choose a hair color',
+          options: ['Brown', 'Blonde', 'Black', 'Red', 'Pink', 'Teal', 'Silver', 'Green', 'Violet', 'Snow Blue', 'Grey', 'White', 'Navy', 'Orange', 'Gold', 'Plum', 'Dark Orange'],
+        },
+        { prompt: 'Choose a jacket color', options: ['Red', 'Black', 'Navy', 'Teal', 'Grey', 'Green', 'Yellow', 'Orange', 'Purple', 'Pink'] },
+        {
+          prompt: 'Choose a trim color',
+          options: ['Gold', 'Silver', 'Red', 'Orange', 'Yellow', 'Green', 'Teal', 'Brown', 'Black', 'White', 'Blue', 'Light Blue', 'Grey', 'Pink', 'Purple', 'Plum', 'Magenta'],
+        },
+      ],
+    },
+  ]);
+
+  it('reads character sheets from settings JSON and reports problems', () => {
+    expect(parseGameSheets('')).toEqual({ sheets: [], error: null });
+    expect(parseGameSheets('{nope').error).toMatch(/Not valid JSON/);
+    const partial = parseGameSheets(JSON.stringify([{ title: 'No menus' }, JSON.parse(SAMPLE_SHEETS)[0]]));
+    expect(partial.sheets.map((s) => s.title)).toEqual(['Sample Quest']);
+    expect(partial.error).toMatch(/sheet 1 needs a "title"/);
+    const sheet = findGameSheet(partial.sheets, null, 'SAMPLE QUEST (v2)')!;
+    expect(sheet.title).toBe('Sample Quest');
+    expect(findMenu(sheet, "On screen: Choose a hair colour.")?.prompt).toBe('Choose a hair color');
+    expect(findMenu(sheet, "moved from 'Choose a skin tone' to 'Choose a jacket colour'")?.prompt).toBe('Choose a jacket color');
+    expect(findGameSheet(partial.sheets, 'Some other game')).toBeNull();
+  });
+
+  it('gives the team the character sheet from settings, in on-screen order', () => {
+    const h = harness({ emulator: { gameSheets: SAMPLE_SHEETS } });
+    const notes = h.plugin.composeGameNotes(
+      { game_code: 'BPRE', game_title: 'Sample Quest', goal: '', mode: 'team' } as never,
+      false,
+    );
+    expect(notes).toMatch(/Sample Quest character creation/);
+    expect(notes).toMatch(/"Choose a hair color" — 17 options/);
+    expect(notes).toMatch(/1\. Brown \(no RIGHT presses: it is already showing, just press A\)/);
+    expect(notes).toMatch(/17\. Dark Orange \(16 RIGHT presses\)/);
+    expect(notes).toMatch(/10\. Pink \(9 RIGHT presses\)/); // jacket
+    expect(notes).toMatch(/opens showing its first option, and each RIGHT press moves to the next option/);
+    expect(notes).toMatch(/17\. Magenta/); // trim
+    // Other games get nothing extra.
+    expect(
+      h.plugin.composeGameNotes({ game_code: 'BPRE', game_title: 'Pokemon FireRed Version', goal: '', mode: 'team' } as never, false),
+    ).toBeUndefined();
+  });
+
+  const SAMPLE = { profiles: [{ game_code: 'SMPL', game_title: 'Sample Quest', goal: 'Get the first badge', mode: 'team' }] };
+  const SAMPLE_MENUS = [
+    ['Choose a character: Male or Female.', 'Choose a character'],
+    ['The game asks: choose a skin tone.', 'Choose a skin tone'],
+    ['Hair color menu is open.', 'Choose a hair color'],
+    ['Now choosing a jacket color.', 'Choose a jacket color'],
+    ['Trim color menu.', 'Choose a trim color'],
+  ];
+
+  it('plans the whole look at the start, then reminds the team at each menu without model calls', async () => {
+    const h = harness({
+      emulator: { director: DIRECTOR_ON, checkInSeconds: 3600, gameSheets: SAMPLE_SHEETS },
+      mock: SAMPLE,
+      llmReply: JSON.stringify({
+        direction: 'Name me NOVA.',
+        commentary: 'Pink jacket, obviously.',
+        // Full prompts and short keys both work.
+        picks: { character: 'female', 'skin tone': 'Tan', 'Choose a hair color': 'snow blue', jacket: 'Pink', 'trim color': 'Gold' },
+      }),
+    } as never);
+    await h.plugin.pollOnce();
+    expect(await runTool(h, 'emulator_ai_start_run', { game: 'sample quest' })).toMatchObject({ ok: true });
+    expect(h.mock.lastGameNotes).toMatch(/Sample Quest character creation/);
+    expect(h.mock.lastGameNotes).toMatch(/never press RIGHT and A in the same turn/);
+    await settle(h);
+    expect(h.llm.calls[0].messages[0].content).toMatch(/Pick your whole look now/);
+    const plan = h.mock.messages.at(-1)!;
+    expect(plan).toMatch(/^LYLA \(the player\) decides: Name me NOVA\. My character creation picks:/);
+    expect(plan).toContain('"Choose a character": Female (option 2 of 2, 1 RIGHT press on this screen)');
+    expect(plan).toContain('"Choose a hair color": Snow Blue (option 10 of 17, 9 RIGHT presses on this screen)');
+    expect(plan).toContain('"Choose a jacket color": Pink (option 10 of 10, 9 RIGHT presses on this screen)');
+    expect(plan).toContain('"Choose a trim color": Gold (option 1 of 17, no RIGHT presses: it is already showing, just press A)');
+
+    for (const [observation, prompt] of SAMPLE_MENUS) {
+      h.mock.simulateTurn({ observation, outcome: 'Menu opened.' });
+      await settle(h);
+      expect(h.llm.calls).toHaveLength(1); // reminders cost no model calls
+      expect(h.mock.messages.at(-1)).toContain(`Now on "${prompt}"`);
+      expect(h.plugin.getSnapshot().director.phase).toBe('character_creation');
+    }
+    // The reminder on hair also names the jacket coming next.
+    expect(h.mock.messages.some((m) => /Now on "Choose a hair color".*Next, "Choose a jacket color": Pink \(option 10 of 10/.test(m))).toBe(true);
+    const sent = h.mock.messages.length;
+    h.mock.simulateTurn({ observation: 'Trim color menu. Cursor moved.', outcome: 'Cursor moved.' });
+    await settle(h);
+    expect(h.mock.messages).toHaveLength(sent); // same menu: nothing new
+
+    // Creation over after a few turns with no menu: back to key moments.
+    for (let i = 0; i < 3; i++) {
+      expect(h.plugin.getSnapshot().director.phase).toBe('character_creation');
+      h.mock.simulateTurn({ observation: 'Professor talks about the region.', outcome: 'Dialog advanced.' });
+      await settle(h);
+    }
+    expect(h.plugin.getSnapshot().director.phase).toBeNull();
+    h.llm.reply = decision('Explore the tall grass.', null);
+    h.mock.simulateTurn({ observation: 'Walked outside.', outcome: 'Entered Route 1.' });
+    await settle(h);
+    expect(h.llm.calls).toHaveLength(2);
+    expect(h.llm.calls[1].messages[1].content).toMatch(/new place/);
+  });
+
+  it('ignores the plan echoed in the intro and keeps character creation on until the menus are done', async () => {
+    const h = harness({
+      emulator: { director: DIRECTOR_ON, checkInSeconds: 3600, gameSheets: SAMPLE_SHEETS },
+      mock: SAMPLE,
+      llmReply: JSON.stringify({ direction: null, commentary: null, picks: { character: 'Female', jacket: 'Pink' } }),
+    } as never);
+    await h.plugin.pollOnce();
+    await runTool(h, 'emulator_ai_start_run', { game: 'sample quest' });
+    await settle(h);
+    // Like the real run: the team's plan repeats her pick while the intro is still on screen.
+    for (let i = 0; i < 10; i++) {
+      h.mock.simulateTurn({
+        observation: 'Introductory narrative text.',
+        objective: 'Navigate to the Female character option (option 2) on the Choose a character screen.',
+        outcome: 'Dialog advanced.',
+      });
+      await settle(h);
+      expect(h.plugin.getSnapshot().director.phase).toBeNull();
+    }
+    h.mock.simulateTurn({ observation: 'The character selection screen shows Male and Female.', visibleText: ['Choose a character.'], outcome: 'Menu opened.' });
+    await settle(h);
+    expect(h.plugin.getSnapshot().director.phase).toBe('character_creation');
+    expect(h.mock.messages.at(-1)).toContain('Now on "Choose a character": Female');
+    // Several turns on the menus without naming one: still in character creation.
+    for (let i = 0; i < 6; i++) {
+      h.mock.simulateTurn({ observation: 'A highlighted option changed.', outcome: 'Cursor moved.' });
+      await settle(h);
+    }
+    expect(h.plugin.getSnapshot().director.phase).toBe('character_creation');
+  });
+
+  it('follows character creation from what the real Emulator AI reports', async () => {
+    const h = harness({
+      emulator: { director: DIRECTOR_ON, checkInSeconds: 3600, gameSheets: SAMPLE_SHEETS },
+      mock: SAMPLE,
+      llmReply: JSON.stringify({
+        direction: null,
+        commentary: null,
+        picks: { gender: 'Female', skin: 'Deep', hair: 'Pink', jacket: 'Black', trim: 'Magenta' },
+      }),
+    } as never);
+    await h.plugin.pollOnce();
+    await runTool(h, 'emulator_ai_start_run', { game: 'sample quest' });
+    await settle(h);
+    expect(h.mock.messages.at(-1)).toContain('"Choose a character": Female');
+    expect(h.mock.messages.at(-1)).toContain('"Choose a trim color": Magenta (option 17 of 17, 16 RIGHT presses');
+
+    // The observer's scene never names the menu; the title is only in visible_text,
+    // and the evaluation describes the page the turn moved on to.
+    const pages = [
+      { visibleText: ['Choose a character.'], outcome: "The screen moved from 'Choose a character' to 'Choose a skin tone'.", now: 'Choose a skin tone' },
+      { visibleText: ['Choose a skin tone.'], outcome: "The screen has transitioned from 'Choose a skin tone' to 'Choose a hair colour'.", now: 'Choose a hair color' },
+      { visibleText: ['Choose a hair colour.'], outcome: "The text box now reads 'Choose a jacket colour.'", now: 'Choose a jacket color' },
+      { visibleText: ['Choose a jacket colour.'], outcome: "Moved on to the 'Choose a trim colour' prompt.", now: 'Choose a trim color' },
+    ];
+    for (const page of pages) {
+      h.mock.simulateTurn({
+        observation: 'A character customization menu with a large sprite and green arrows.',
+        visibleText: page.visibleText,
+        outcome: page.outcome,
+      });
+      await settle(h);
+      expect(h.mock.messages.at(-1)).toContain(`Now on "${page.now}"`);
+      expect(h.plugin.getSnapshot().director.phase).toBe('character_creation');
+    }
+    expect(h.llm.calls).toHaveLength(1);
+  });
+
+  it('decides a creation menu on the spot when the start plan left it out', async () => {
+    const h = harness({
+      emulator: { director: DIRECTOR_ON, checkInSeconds: 3600, gameSheets: SAMPLE_SHEETS },
+      mock: SAMPLE,
+      llmReply: JSON.stringify({ direction: null, commentary: null, picks: { character: 'Male', jacket: 'Purple', trim: 'Not a colour' } }),
+    } as never);
+    await h.plugin.pollOnce();
+    await runTool(h, 'emulator_ai_start_run', { game: 'sample quest' });
+    await settle(h);
+    h.llm.reply = decision('Choose a trim color: Light Blue', 'Cool trim.');
+    h.mock.simulateTurn({ observation: 'Trim color menu.', outcome: 'Menu opened.' });
+    await settle(h);
+    expect(h.llm.calls).toHaveLength(2);
+    expect(h.llm.calls[1].messages[0].content).toContain('On screen now: "Choose a trim color"');
+    expect(h.mock.messages.at(-1)).toContain('Now on "Choose a trim color": Light Blue (option 12 of 17, 11 RIGHT presses on this screen)');
   });
 
   it('decides in character at the start, using her personality, then releases the turn', async () => {
