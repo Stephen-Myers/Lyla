@@ -3,7 +3,12 @@ import { nanoid } from 'nanoid';
 import type {
   AssistantSnapshot,
   AssistantState,
+  BrainRequest,
+  BrainSnapshot,
   ChatMessage,
+  MemoryConfig,
+  MemoryEpisode,
+  MemoryFact,
   LylaConfig,
   SpeakPayload,
   StreamChunk,
@@ -20,7 +25,10 @@ import {
   type VoiceProvider,
 } from '../ai/speech/providers';
 import { buildSystemPrompt, describePersonality, detectSeriousIntent } from './personality';
-import { MemoryStore } from './memory';
+import { MemoryStore, formatFacts } from './memory';
+import { MemoryLearner } from './consolidation';
+import { OllamaEmbedder } from './embeddings';
+import { estimateTokens } from './memoryText';
 import { PermissionGuard } from './permissions';
 import { ToolRegistry } from '../tools/types';
 import { collectTelemetry, registerBuiltinTools } from '../tools/builtin';
@@ -37,8 +45,21 @@ import { PluginManager } from './plugins/manager';
 import type { PluginSource } from './plugins/store';
 import type { PluginConfigEntry, PluginInfo } from '../shared/types';
 
-/** Most recent chat messages sent to the model each step. */
-const HISTORY_LIMIT = 24;
+/**
+ * Tokens of recent conversation sent verbatim each step. Older messages are
+ * covered by the session's running summary instead.
+ */
+export const HISTORY_TOKENS = 6000;
+/** Earlier tool results shrink to this many characters; only the latest turn's stay whole. */
+const OLD_TOOL_RESULT_CHARS = 240;
+/** Fold dropped messages into the running summary once this many pile up. */
+const SUMMARY_BATCH = 6;
+/** Tokens of remembered facts in each prompt. */
+const MEMORY_TOKENS = 500;
+/** How often memory is tidied (learning from finished sessions, fading). */
+const LEARN_INTERVAL_MS = 6 * 60 * 60_000;
+/** A restart within the same session shows this many earlier messages again. */
+const RESTORE_MESSAGES = 40;
 
 /**
  * A screen reading older than this is left out of the system prompt, so LYLA
@@ -75,12 +96,16 @@ export interface AssistantEvents {
   configChanged: (config: LylaConfig) => void;
   /** Installed/enabled/active plugins changed. */
   pluginsChanged: (plugins: PluginInfo[]) => void;
+  /** What the Brain panel shows changed. */
+  brain: (snapshot: BrainSnapshot) => void;
 }
 
 export interface AssistantOptions {
   screenManager?: ScreenManager;
-  /** Memory file. Without one, memory goes under the working folder (tests and scripts). */
+  /** Memory database. Without one, memory goes under the working folder (tests and scripts). */
   memoryPath?: string;
+  /** Old JSON memory files to import once. */
+  legacyMemoryFiles?: string[];
   /** Where installed plugins are found and loaded. Without one, no plugins run. */
   pluginSource?: PluginSource;
   /** URL the renderer imports a plugin's renderer.js from. */
@@ -109,13 +134,27 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   private pluginManager: PluginManager;
   private pluginSnapshotTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private pendingAnnouncements: PluginNotification[] = [];
+  private learner: MemoryLearner;
+  private learnTimer: ReturnType<typeof setInterval> | null = null;
+  private learnSoonTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Facts used for the latest reply (the Brain panel's "in use now"). */
+  private usedFacts: MemoryFact[] = [];
+  /** Oldest message that fit in the context window on the last request. */
+  private windowStart = 0;
 
   constructor(config: LylaConfig, options: AssistantOptions = {}) {
     super();
     this.config = config;
     this.llm = createLlmProvider(config.llm);
     this.voice = createVoiceProvider(config.voice);
-    this.memory = new MemoryStore(options.memoryPath);
+    this.memory = new MemoryStore(options.memoryPath, { legacyJson: options.legacyMemoryFiles });
+    this.memory.setEmbedder(createEmbedder(config.memory));
+    this.learner = new MemoryLearner(
+      this.memory,
+      () => this.config.memory,
+      () => this.backgroundLlm(),
+      () => this.emitBrain(),
+    );
     this.permissions = new PermissionGuard(config.permissions);
     this.screens =
       options.screenManager ??
@@ -246,6 +285,11 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
 
   start(): void {
     logger.info('assistant', 'LYLA online');
+    this.restoreSession();
+    // Learn from conversations that ended while LYLA was closed, once startup has settled.
+    this.learnSoonTimer = setTimeout(() => this.learnInBackground(), 20_000);
+    this.learnTimer = setInterval(() => this.learnInBackground(), LEARN_INTERVAL_MS);
+    this.learnTimer.unref?.();
     this.screens.start();
     this.plugins.start();
     void this.pluginManager.sync();
@@ -276,6 +320,10 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
 
   stopServices(): void {
     this.stopTelemetry();
+    if (this.learnTimer) clearInterval(this.learnTimer);
+    if (this.learnSoonTimer) clearTimeout(this.learnSoonTimer);
+    this.learnTimer = null;
+    this.learnSoonTimer = null;
     if (this.snapshotTimer) clearTimeout(this.snapshotTimer);
     this.snapshotTimer = null;
     this.screens.stop();
@@ -291,7 +339,12 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
 
   setConfig(config: LylaConfig): void {
     const previous = this.config.plugins;
+    const memoryBefore = this.config.memory;
     this.config = config;
+    if (JSON.stringify(memoryBefore) !== JSON.stringify(config.memory)) {
+      this.memory.setEmbedder(createEmbedder(config.memory));
+      this.emitBrain();
+    }
     this.llm = createLlmProvider(config.llm);
     this.voice = createVoiceProvider(config.voice);
     this.permissions.update(config.permissions);
@@ -393,6 +446,10 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       status: 'complete',
     };
     this.messages.push(userMessage);
+    const session = this.memory.session(userMessage.timestamp);
+    // A long pause ended the previous conversation: learn from it in the background.
+    if (session.ended) this.learnInBackground();
+    this.persist(userMessage);
     logger.conversation('user', userText);
     this.emitSnapshot();
 
@@ -450,6 +507,12 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
         logger.error('assistant', 'Chat failed', error);
       }
     } finally {
+      for (const message of this.messages) {
+        if (message.role === 'assistant' && message.timestamp >= userMessage.timestamp && message.status === 'complete') {
+          this.persist(message);
+        }
+      }
+      this.foldOldMessages();
       const doneId =
         [...this.messages].reverse().find((m) => m.role === 'assistant')?.id ?? assistantId;
       this.emit('stream', { type: 'done', messageId: doneId });
@@ -513,9 +576,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     const personalityCtx = detectSeriousIntent(
       this.messages.filter((m) => m.role === 'user').at(-1)?.content ?? '',
     );
-    const memoryBlock = this.memory.toPromptBlock(
-      this.messages.filter((m) => m.role === 'user').at(-1)?.content,
-    );
+    const memory = await this.memoryContext(signal);
 
     let currentAssistant = assistantMessage;
 
@@ -528,6 +589,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       // memories and what was last seen change every turn and come after.
       const system = [
         buildSystemPrompt(this.config.personality, this.config.user, personalityCtx),
+        memory.core,
         '',
         `LLM provider: ${this.config.llm.provider} (${this.config.llm.model || 'default'}).`,
         '',
@@ -543,7 +605,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
         .filter((line) => line !== '')
         .join('\n');
       const volatile = [
-        `Relevant memories:\n${memoryBlock}`,
+        memory.volatile,
         visual
           ? `Latest visual context (what you saw ${describeAge(visual.ageMs)}):\n${formatVisualContextForPrompt(visual.context)}`
           : '',
@@ -632,11 +694,35 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
    * stopped reply can leave them).
    */
   private buildLlmMessages(system: string, volatile = ''): LlmMessage[] {
-    const history = this.messages
+    const eligible = this.messages
       .filter((m) => m.status !== 'cancelled')
       .filter((m) => m.role === 'user' || m.role === 'assistant' || m.role === 'tool')
-      .filter((m) => !(m.role === 'assistant' && !m.content && !m.toolCalls?.length))
-      .slice(-HISTORY_LIMIT);
+      .filter((m) => !(m.role === 'assistant' && !m.content && !m.toolCalls?.length));
+
+    // Only the latest turn's tool results stay whole; earlier ones shrink to a
+    // line, so a few screen readings do not push the conversation out.
+    let lastUser = -1;
+    eligible.forEach((m, i) => {
+      if (m.role === 'user') lastUser = i;
+    });
+    const shrunk = eligible.map((m, i) =>
+      m.role === 'tool' && i < lastUser && m.content.length > OLD_TOOL_RESULT_CHARS
+        ? { ...m, content: `${m.content.slice(0, OLD_TOOL_RESULT_CHARS)}… (shortened)` }
+        : m,
+    );
+
+    // Newest first until the token budget is spent; the rest is in the running summary.
+    let tokens = 0;
+    let start = shrunk.length;
+    while (start > 0) {
+      const m = shrunk[start - 1];
+      const cost = estimateTokens(m.content) + estimateTokens(JSON.stringify(m.toolCalls ?? '')) + 4;
+      if (tokens + cost > HISTORY_TOKENS && shrunk.length - start >= 2) break;
+      tokens += cost;
+      start -= 1;
+    }
+    const history = shrunk.slice(start);
+    this.windowStart = history[0]?.timestamp ?? Date.now();
 
     const sanitized: ChatMessage[] = [];
     const openToolCallIds = new Set<string>();
@@ -800,6 +886,182 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     this.pendingConfirms.clear();
   }
 
+  // ------------------------------------------------------------- memory
+
+  /** The model for summaries and learning, or null on the offline mock brain. */
+  private backgroundLlm(): LLMProvider | null {
+    const llm = this.config.llm;
+    if (llm.provider === 'mock') return null;
+    const model = this.config.memory.backgroundModel.trim();
+    return model ? createLlmProvider({ ...llm, model }) : this.llm;
+  }
+
+  private learnInBackground(): void {
+    if (!this.config.memory.autoLearn) return;
+    void this.learner.learnPending().then(() => this.emitBrain());
+  }
+
+  /** Save a chat message to the current session. */
+  private persist(message: ChatMessage): void {
+    if (message.role !== 'user' && message.role !== 'assistant') return;
+    if (!message.content.trim()) return;
+    try {
+      const session = this.memory.session(message.timestamp);
+      this.memory.saveMessage({
+        id: message.id,
+        sessionId: session.id,
+        role: message.role,
+        content: message.content,
+        createdAt: message.timestamp,
+      });
+    } catch (error) {
+      logger.warn('memory', 'Could not save a message', error);
+    }
+  }
+
+  /** After a restart within the same conversation, show it again. */
+  private restoreSession(): void {
+    try {
+      const session = this.memory.session();
+      // A new session: the previous one is learned from by the startup pass.
+      if (session.isNew) return;
+      const restored = this.memory.sessionMessages(session.id, RESTORE_MESSAGES).map(
+        (m): ChatMessage => ({ id: m.id, role: m.role, content: m.content, timestamp: m.createdAt, status: 'complete' }),
+      );
+      this.messages = [...restored, ...this.messages];
+      this.emitSnapshot();
+    } catch (error) {
+      logger.warn('memory', 'Could not restore the conversation', error);
+    }
+  }
+
+  /** Messages that slid out of the context window go into the running summary. */
+  private foldOldMessages(): void {
+    try {
+      const session = this.memory.session();
+      const info = this.memory.getSession(session.id);
+      if (!info) return;
+      const dropped = this.memory
+        .sessionMessages(session.id)
+        .filter((m) => m.createdAt < this.windowStart && m.createdAt > info.summarizedUntil);
+      if (dropped.length >= SUMMARY_BATCH) void this.learner.updateRollingSummary(session.id, dropped);
+    } catch (error) {
+      logger.warn('memory', 'Could not check the running summary', error);
+    }
+  }
+
+  /**
+   * What she remembers for this turn: core notes (stable, cached with the
+   * system prompt) and, per turn, the running summary, relevant facts, and
+   * relevant or recent conversations.
+   */
+  private async memoryContext(signal: AbortSignal): Promise<{ core: string; volatile: string }> {
+    const userTurns = this.messages.filter((m) => m.role === 'user').slice(-3);
+    // The last few turns, not just the last message: "what about her?" needs context.
+    const query = userTurns.map((m) => m.content).join('\n');
+    const core = this.memory.getCore();
+    const coreLines = [
+      core.about_you && `About the user:\n${core.about_you}`,
+      core.relationship && `Your relationship with the user:\n${core.relationship}`,
+      core.goals && `The user's current goals:\n${core.goals}`,
+    ].filter(Boolean);
+
+    let facts: MemoryFact[] = [];
+    try {
+      facts = signal.aborted ? [] : await this.memory.recall(query, { budgetTokens: MEMORY_TOKENS });
+    } catch (error) {
+      logger.warn('memory', 'Recall failed', error);
+    }
+    this.usedFacts = facts;
+    this.emitBrain();
+
+    const session = this.memory.getSession(this.memory.session().id);
+    const episodes = this.relevantEpisodes(query);
+    const parts = [
+      session?.rollingSummary ? `Earlier in this conversation (summary):\n${session.rollingSummary}` : '',
+      facts.length ? `Things you remember that may be relevant:\n${formatFacts(facts)}` : 'No remembered facts seem relevant right now.',
+      episodes.length
+        ? `Past conversations:\n${episodes.map((e) => `- ${describeDay(e.endedAt)}: ${e.summary}${e.openThreads.length ? ` Open: ${e.openThreads.join('; ')}.` : ''}`).join('\n')}`
+        : '',
+    ].filter(Boolean);
+    return {
+      core: coreLines.length ? `\nCore memory (always true unless the user says otherwise):\n${coreLines.join('\n')}` : '',
+      volatile: parts.join('\n\n'),
+    };
+  }
+
+  /** Conversations that match what is being said, plus the last one if it was recent. */
+  private relevantEpisodes(query: string): MemoryEpisode[] {
+    const found = this.memory.searchEpisodes(query, 2);
+    const last = this.memory.episodes(1)[0];
+    if (last && Date.now() - last.endedAt < 3 * 24 * 60 * 60_000 && !found.some((e) => e.id === last.id)) {
+      found.unshift(last);
+    }
+    return found.slice(0, 3);
+  }
+
+  brainSnapshot(): BrainSnapshot {
+    const embedder = this.memory.getEmbedder();
+    return {
+      used: this.usedFacts,
+      pending: this.memory.pending(),
+      core: this.memory.getCore(),
+      stats: this.memory.stats(),
+      embeddings: !embedder ? 'off' : embedder instanceof OllamaEmbedder && !embedder.available ? 'unavailable' : 'ready',
+      learning: this.learner.busy,
+    };
+  }
+
+  private emitBrain(): void {
+    try {
+      this.emit('brain', this.brainSnapshot());
+    } catch (error) {
+      logger.warn('memory', 'Could not read memory for the Brain panel', error);
+    }
+  }
+
+  /** Requests from the Brain panel. */
+  async handleBrain(request: BrainRequest): Promise<unknown> {
+    switch (request.action) {
+      case 'get':
+        return this.brainSnapshot();
+      case 'search':
+        return request.query.trim()
+          ? this.memory.search(request.query, 50, request.includeArchived)
+          : this.memory.list('active', 200);
+      case 'episodes':
+        return this.memory.episodes(request.limit ?? 30);
+      case 'forget':
+        this.memory.forgetIds([request.id]);
+        this.usedFacts = this.usedFacts.filter((f) => f.id !== request.id);
+        break;
+      case 'pin':
+        this.memory.setPinned(request.id, request.pinned);
+        break;
+      case 'approve':
+        this.memory.approve(request.id);
+        break;
+      case 'reject':
+        this.memory.reject(request.id);
+        break;
+      case 'setCore':
+        this.memory.setCore(request.section, request.content);
+        break;
+      case 'learnNow':
+        await this.learner.learnPending();
+        break;
+      case 'export':
+        return this.memory.exportAll();
+      case 'wipe':
+        this.memory.wipe();
+        this.usedFacts = [];
+        break;
+    }
+    const snapshot = this.brainSnapshot();
+    this.emit('brain', snapshot);
+    return snapshot;
+  }
+
   private async pushAssistant(content: string): Promise<void> {
     this.messages.push({
       id: nanoid(),
@@ -879,4 +1141,18 @@ function humanizeTool(name: string): string {
     capture_region: 'Looking at a screen region',
   };
   return map[name] ?? name.replace(/_/g, ' ');
+}
+
+function createEmbedder(config: MemoryConfig): OllamaEmbedder | null {
+  return config.embeddings === 'ollama' && config.embeddingModel.trim()
+    ? new OllamaEmbedder(config.embeddingModel.trim(), config.ollamaUrl || 'http://127.0.0.1:11434')
+    : null;
+}
+
+/** "today", "yesterday", or a short date. */
+function describeDay(at: number, now = Date.now()): string {
+  const day = (t: number) => new Date(t).toDateString();
+  if (day(at) === day(now)) return 'Earlier today';
+  if (day(at) === day(now - 24 * 60 * 60_000)) return 'Yesterday';
+  return new Date(at).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 }

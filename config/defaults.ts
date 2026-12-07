@@ -77,6 +77,14 @@ export const DEFAULT_CONFIG: LylaConfig = {
     excludedDisplayIds: [],
     keepCaptures: false,
   },
+  memory: {
+    autoLearn: true,
+    savePolicy: 'ask-sensitive',
+    embeddings: 'ollama',
+    embeddingModel: 'nomic-embed-text',
+    ollamaUrl: 'http://127.0.0.1:11434',
+    backgroundModel: '',
+  },
   plugins: {},
 };
 
@@ -113,6 +121,7 @@ export function mergeConfig(partial: Partial<LylaConfig> | undefined): LylaConfi
       excludedDisplayIds:
         partial.vision?.excludedDisplayIds ?? DEFAULT_CONFIG.vision.excludedDisplayIds,
     },
+    memory: { ...DEFAULT_CONFIG.memory, ...partial.memory },
     plugins: mergePlugins(partial.plugins),
   };
   merged.llm.model = resolveModelForProvider(merged.llm.provider, merged.llm.model);

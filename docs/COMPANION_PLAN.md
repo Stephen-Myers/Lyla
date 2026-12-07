@@ -127,6 +127,25 @@ A setting controls how much freedom she gets: *auto-save everything*, or *auto-s
 - Score = semantic similarity + BM25 keyword match + recency decay + importance. Then apply MMR so results aren't near-duplicates, and fill a **token budget** instead of a fixed count.
 - Add a **brain panel** in the UI, like Kindroid's, showing which memories were used this turn, each with an ✕ to forget it.
 
+**Status (Phase 2, 2026-12-07):** built, with some changes to the design above.
+- **Storage:** Node's built-in `node:sqlite`, not `better-sqlite3` or `sqlite-vec`, so there is no native module to rebuild for Electron. Full-text search uses FTS5. Vectors are stored in the database and compared in JavaScript, which is fast enough for a few thousand facts. The file is `memory/lyla.db`. The old JSON file is imported once and kept as `.migrated.bak`.
+- **Built:**
+  - Core notes, editable in the Brain panel.
+  - Saved conversations. A session ends after 30 quiet minutes, and restarting within a session brings the conversation back.
+  - A token budget for the context window (6,000 tokens), a running summary of older messages, and shortened old tool results.
+  - Episodes with summary, topics, mood and open threads.
+  - Fact extraction with ADD/UPDATE/MERGE/NOOP decisions to avoid duplicates, plus the save-policy setting (default: ask about sensitive facts) and a review queue.
+  - Hybrid recall: meaning, keywords, recency and strength, with near-duplicates skipped and a token budget.
+  - The Brain panel with in use, review, core, all facts and conversations.
+  - Decay into an archive, a cap of 5,000 active facts, tombstones, and scrubbing forgotten words from saved messages.
+  - Export and erase.
+- **Not built yet:**
+  - The observations layer, which belongs to Phase 5.
+  - Weekly and monthly rollups of old episodes.
+  - A setting to drop raw messages after they are rolled up (they are kept).
+  - Importing an export file.
+- **Embeddings:** these use `nomic-embed-text` through Ollama when it is available. Without it, recall uses keywords only, and the Brain panel says so.
+
 ### Garbage collection for memory
 
 | Mechanism | What it does |
@@ -193,7 +212,7 @@ TRIGGER  →  GATE  →  LOOK  →  DECIDE  →  DELIVER  →  LEARN
 |-------|-------|------|------------|
 | **0. Correctness and safety** ✅ | Bugs 1–8 from Part 1A, plus tests for the Anthropic tool round-trip and `open_application` input | Done 2026-12-07 | — |
 | **1. Performance and janitor** ✅ | Snapshot slicing and throttling, telemetry channel, FFI window lookup, in-memory capture pipeline, one-call vision for multimodal models, the `Janitor` and Storage page, React memo, pausing CSS when idle (one-call vision and single-screen capture deferred, see 1B) | Done 2026-12-07 | 0 |
-| **2. Memory v2** | SQLite with JSON migration, saved conversations, token-budgeted context with a rolling summary, episodes, fact extraction with dedupe and a review queue, hybrid retrieval, brain panel, consolidation job and decay | 2–3 weeks | 1 |
+| **2. Memory v2** ✅ | SQLite with JSON migration, saved conversations, token-budgeted context with a rolling summary, episodes, fact extraction with dedupe and a review queue, hybrid retrieval, brain panel, consolidation job and decay (rollups and import deferred, see Part 2) | Done 2026-12-07 | 1 |
 | **3. Companion shell** | Overlay window, tray, auto-start, single instance, Do Not Disturb detection, packaging and auto-update | ~1 week | 0 (can run alongside 2) |
 | **4. Voice** | Push-to-talk STT, sentence-by-sentence TTS, barge-in, playback events driving the avatar, then VAD | 1–2 weeks | 3 |
 | **5. Proactive engine** | Triggers, gate, change detection, local ambient vision, decide/deliver/learn loop, cost meter | 2 weeks | 2, 3 |

@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AssistantSnapshot,
   AssistantState,
+  BrainSnapshot,
   LylaConfig,
   SystemTelemetry,
   UiMode,
@@ -11,6 +12,7 @@ import { TelemetryPanel } from './components/TelemetryPanel';
 import { ActivityFeed } from './components/ActivityFeed';
 import { ChatPanel } from './components/ChatPanel';
 import { SettingsModal } from './components/SettingsModal';
+import { BrainPanel } from './components/BrainPanel';
 import { ConfirmBanner } from './components/ConfirmBanner';
 import { VisionPanel } from './components/VisionPanel';
 import { PluginBoundary, usePlugins } from './plugins';
@@ -40,6 +42,8 @@ export function App() {
   const [state, setState] = useState<AssistantState>('idle');
   const [telemetry, setTelemetry] = useState<SystemTelemetry | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [brainOpen, setBrainOpen] = useState(false);
+  const [brain, setBrain] = useState<BrainSnapshot | null>(null);
   const [confirm, setConfirm] = useState<{ id: string; message: string } | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
   const { plugins, setPlugins, snapshots: pluginSnapshots } = usePlugins();
@@ -56,7 +60,9 @@ export function App() {
       return;
     }
 
+    void api.memory<BrainSnapshot>({ action: 'get' }).then(setBrain).catch(() => undefined);
     let unsubs = [
+      api.onBrain(setBrain),
       api.onSnapshot((s) => {
         setSnapshot((prev) => {
           const messagesUnchanged =
@@ -146,6 +152,15 @@ export function App() {
               <button
                 className="icon-btn"
                 type="button"
+                title={brain?.used.length ? `${brain.used.length} memories used for the last reply` : 'What LYLA remembers'}
+                onClick={() => setBrainOpen(true)}
+              >
+                Brain
+                {brain?.pending.length ? <span className="badge">{brain.pending.length}</span> : null}
+              </button>
+              <button
+                className="icon-btn"
+                type="button"
                 onClick={() => {
                   // Reload first: voice commands can change settings (e.g. supervision mode).
                   void window.lyla
@@ -211,6 +226,8 @@ export function App() {
           })}
         </aside>
       </div>
+
+      {brainOpen && <BrainPanel initial={brain} onClose={() => setBrainOpen(false)} />}
 
       {settingsOpen && config && (
         <SettingsModal

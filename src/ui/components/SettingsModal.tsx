@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { LlmProviderId, LylaConfig, PluginInfo, VisionMode } from '@shared/types';
+import type { LlmProviderId, LylaConfig, MemoryConfig, MemorySavePolicy, PluginInfo, VisionMode } from '@shared/types';
 import type { LoadedPlugin } from '../plugins';
 import { PluginsSection } from './PluginsSection';
 import { StorageSection } from './StorageSection';
@@ -19,6 +19,7 @@ export function SettingsModal({
   onSave: (partial: Partial<LylaConfig>) => void;
 }) {
   const [draft, setDraft] = useState(config);
+  const setMemory = (patch: Partial<MemoryConfig>) => setDraft({ ...draft, memory: { ...draft.memory, ...patch } });
 
   function setProvider(provider: LlmProviderId) {
     const shouldReplace = modelLooksInvalidForProvider(provider, draft.llm.model);
@@ -422,6 +423,62 @@ export function SettingsModal({
             </label>
           </div>
 
+          <h2 style={{ marginTop: '0.5rem' }}>Memory</h2>
+
+          <div className="field">
+            <label>
+              <input
+                type="checkbox"
+                checked={draft.memory.autoLearn}
+                onChange={(e) => setMemory({ autoLearn: e.target.checked })}
+              />{' '}
+              Learn from our conversations (summaries and facts, made in the background)
+            </label>
+          </div>
+
+          <div className="field">
+            <label>When she learns something new</label>
+            <select
+              value={draft.memory.savePolicy}
+              onChange={(e) => setMemory({ savePolicy: e.target.value as MemorySavePolicy })}
+            >
+              <option value="auto">Save it</option>
+              <option value="ask-sensitive">Save it, but ask about sensitive things</option>
+              <option value="ask">Always ask in the Brain panel</option>
+            </select>
+          </div>
+
+          <div className="field">
+            <label>Search memory by meaning</label>
+            <select
+              value={draft.memory.embeddings}
+              onChange={(e) => setMemory({ embeddings: e.target.value as MemoryConfig['embeddings'] })}
+            >
+              <option value="ollama">On, with a local Ollama model</option>
+              <option value="off">Off (keywords only)</option>
+            </select>
+          </div>
+
+          {draft.memory.embeddings === 'ollama' && (
+            <div className="field">
+              <label>Ollama embedding model (run: ollama pull {draft.memory.embeddingModel || 'nomic-embed-text'})</label>
+              <input
+                value={draft.memory.embeddingModel}
+                placeholder="nomic-embed-text"
+                onChange={(e) => setMemory({ embeddingModel: e.target.value })}
+              />
+            </div>
+          )}
+
+          <div className="field">
+            <label>Model for summaries and learning (blank uses the chat model)</label>
+            <input
+              value={draft.memory.backgroundModel}
+              placeholder={draft.llm.model || 'same as chat model'}
+              onChange={(e) => setMemory({ backgroundModel: e.target.value })}
+            />
+          </div>
+
           <PluginsSection
             plugins={plugins}
             settings={draft.plugins}
@@ -455,6 +512,7 @@ export function SettingsModal({
                 permissions: draft.permissions,
                 voice: draft.voice,
                 vision: draft.vision,
+                memory: draft.memory,
                 plugins: draft.plugins,
               })
             }

@@ -9,7 +9,7 @@ import { createLlmProvider } from '../ai/llm/provider';
 import { LylaAssistant } from '../core/assistant';
 import { Janitor, measureRule, sweepRule, type RetentionRule } from '../core/janitor';
 import { Logger } from '../core/logging';
-import { MemoryStore } from '../core/memory';
+import { closeAllMemoryStores, MemoryStore } from '../core/memory';
 import { ToolRegistry } from '../tools/types';
 import { parseForegroundWindow, WindowsWindowInspector } from '../vision/window/windows';
 import type { ChatMessage } from '../shared/types';
@@ -24,6 +24,7 @@ function tempDir(): string {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  closeAllMemoryStores();
   for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -156,22 +157,15 @@ describe('log files', () => {
 });
 
 describe('memory file', () => {
-  it('is replaced whole on save, with no temporary file left behind', () => {
-    const memoryPath = path.join(tempDir(), 'memory', 'lyla-memory.json');
-    const store = new MemoryStore(memoryPath);
-    store.remember('likes tea');
-    expect(JSON.parse(fs.readFileSync(memoryPath, 'utf8')).entries).toHaveLength(1);
-    expect(fs.readdirSync(path.dirname(memoryPath))).toEqual(['lyla-memory.json']);
-  });
-
-  it('keeps an unreadable file as a backup instead of overwriting it', () => {
-    const memoryPath = path.join(tempDir(), 'lyla-memory.json');
-    fs.writeFileSync(memoryPath, '{ not json');
+  it('keeps an unreadable database as a backup and starts a new one', () => {
+    const memoryPath = path.join(tempDir(), 'lyla.db');
+    fs.writeFileSync(memoryPath, 'this is not a database, just some text long enough to look like a header');
     const store = new MemoryStore(memoryPath);
     store.remember('fresh start');
+    expect(store.list()).toHaveLength(1);
+    store.close();
     const backups = fs.readdirSync(path.dirname(memoryPath)).filter((f) => f.includes('.corrupt-'));
     expect(backups).toHaveLength(1);
-    expect(fs.readFileSync(path.join(path.dirname(memoryPath), backups[0]), 'utf8')).toBe('{ not json');
   });
 });
 

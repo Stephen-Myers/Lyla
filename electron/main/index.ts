@@ -16,8 +16,8 @@ import { loadConfig, saveConfig } from '../../config/store';
 import { mergePlugins } from '../../config/defaults';
 import { logger } from '../../core/logging';
 import { Janitor, type RetentionRule } from '../../core/janitor';
-import { adoptMemoryFile, fallbackMemoryPath, memoryPathIn } from '../../core/memory';
-import { IPC, type LylaConfig, type PluginActionResult, type PluginInfo, type UiMode } from '../../shared/types';
+import { closeAllMemoryStores, legacyMemoryFiles, memoryPathIn } from '../../core/memory';
+import { IPC, type BrainRequest, type LylaConfig, type PluginActionResult, type PluginInfo, type UiMode } from '../../shared/types';
 import { PluginInstallError, PluginStore } from '../../core/plugins/store';
 import { createElectronCaptureProvider } from '../../vision/capture/electron';
 import { preprocessWithElectron } from '../../vision/preprocess/electron';
@@ -178,6 +178,9 @@ function wireAssistant(instance: LylaAssistant): void {
   instance.on('pluginSnapshot', (payload) => {
     mainWindow?.webContents.send(IPC.PLUGIN_SNAPSHOT, payload);
   });
+  instance.on('brain', (snapshot) => {
+    mainWindow?.webContents.send(IPC.BRAIN, snapshot);
+  });
   instance.on('configChanged', (config) => {
     saveConfig(config);
   });
@@ -222,7 +225,7 @@ function retentionRules(userData: string, captureDir: string, keepCaptures: bool
       id: 'memory',
       label: 'Memory',
       dir: path.dirname(memoryPathIn(userData)),
-      match: /\.json$/,
+      match: /\.(db|db-wal|db-shm|json|bak)$/,
       clearable: false,
     },
   ];
@@ -243,6 +246,7 @@ function registerIpc(): void {
       llm: { ...current.llm, ...partial.llm },
       logging: { ...current.logging, ...partial.logging },
       vision: { ...current.vision, ...partial.vision },
+      memory: { ...current.memory, ...partial.memory },
       // Only settings change here; turning a plugin on or off goes through SET_PLUGIN_ENABLED.
       plugins: mergePlugins(
         Object.fromEntries(
@@ -257,6 +261,36 @@ function registerIpc(): void {
     // Turning off "Save screenshots" removes the ones already saved.
     janitor?.sweep();
     return next;
+  });
+
+  ipcMain.handle(IPC.MEMORY, async (_event, request: BrainRequest) => {
+    if (!assistant || !request || typeof request.action !== 'string') return null;
+    if (request.action === 'export') {
+      const data = await assistant.handleBrain(request);
+      const options = {
+        title: 'Export LYLA memory',
+        defaultPath: `lyla-memory-${new Date().toISOString().slice(0, 10)}.json`,
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+      };
+      const picked = mainWindow ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options);
+      if (picked.canceled || !picked.filePath) return { ok: false };
+      fs.writeFileSync(picked.filePath, JSON.stringify(data, null, 2), 'utf8');
+      return { ok: true, path: picked.filePath };
+    }
+    if (request.action === 'wipe') {
+      const options = {
+        type: 'warning' as const,
+        buttons: ['Cancel', 'Erase everything'],
+        defaultId: 0,
+        cancelId: 0,
+        title: 'Erase LYLA memory',
+        message: 'Erase all of LYLA\'s memory?',
+        detail: 'Every remembered fact, saved conversation, and core note will be deleted. This cannot be undone. Export first if you want a copy.',
+      };
+      const answer = mainWindow ? await dialog.showMessageBox(mainWindow, options) : await dialog.showMessageBox(options);
+      if (answer.response !== 1) return assistant.brainSnapshot();
+    }
+    return assistant.handleBrain(request);
   });
 
   ipcMain.handle(IPC.GET_STORAGE, () => janitor?.usage() ?? []);
@@ -386,7 +420,6 @@ app.whenReady().then(() => {
   const userData = app.getPath('userData');
   logger.initFileSink(userData);
   const memoryPath = memoryPathIn(userData);
-  adoptMemoryFile(fallbackMemoryPath(), memoryPath);
   const captureDir = path.join(app.getPath('userData'), 'vision-captures');
   const screenManager = new ScreenManager({
     capture: createElectronCaptureProvider({
@@ -403,7 +436,11 @@ app.whenReady().then(() => {
   janitor.start();
   pluginStore = new PluginStore(path.join(app.getPath('userData'), 'plugins'), isDev ? devPluginDirs() : []);
   registerPluginProtocol(pluginStore);
-  assistant = new LylaAssistant(config, { screenManager, memoryPath, pluginSource: pluginStore, pluginRendererUrl });
+  assistant = new LylaAssistant(config, {
+    screenManager,
+    memoryPath,
+    legacyMemoryFiles: legacyMemoryFiles(userData),
+    pluginSource: pluginStore, pluginRendererUrl });
   wireAssistant(assistant);
   assistant.start();
   registerIpc();
@@ -427,6 +464,7 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => {
   janitor?.stop();
   assistant?.stopServices();
+  closeAllMemoryStores();
   globalShortcut.unregisterAll();
   if (process.platform !== 'darwin') app.quit();
 });

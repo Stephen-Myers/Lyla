@@ -7,7 +7,7 @@ import { resolveModelForProvider } from '../config/llmDefaults';
 import { createLlmProvider, type LlmMessage, type LlmStreamEvent } from '../ai/llm/provider';
 import { toAnthropicMessages } from '../ai/llm/anthropic';
 import { LylaAssistant } from '../core/assistant';
-import { adoptMemoryFile, MemoryStore } from '../core/memory';
+import { closeAllMemoryStores, MemoryStore } from '../core/memory';
 import { ToolRegistry, type ToolContext } from '../tools/types';
 import { forgetPrompt, registerBuiltinTools } from '../tools/builtin';
 import type { Launcher } from '../tools/launch';
@@ -28,6 +28,7 @@ function tempDir(): string {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  closeAllMemoryStores();
   for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -192,7 +193,8 @@ describe('chat history sent to the model', () => {
       { role: 'assistant', content: '', toolCalls: [{ id: 't1', name: 'get_current_time', arguments: '{}' }] },
       { role: 'tool', content: 'It is noon.', toolCallId: 't1' },
     ];
-    for (let i = 0; i < 23; i++) messages.push({ role: i % 2 ? 'assistant' : 'user', content: `turn ${i}` });
+    // Enough text to push the first turn out of the token budget.
+    for (let i = 0; i < 23; i++) messages.push({ role: i % 2 ? 'assistant' : 'user', content: `turn ${i} ${'x'.repeat(1200)}` });
     const history = historyFor(messages);
     expect(history[0].role).not.toBe('tool');
     expect(history.some((m) => m.toolCalls?.length)).toBe(false);
@@ -299,21 +301,22 @@ describe('forgetting memories', () => {
 });
 
 describe('memory location', () => {
-  it('moves memories from the old location once', () => {
+  it('imports memories from the old JSON file once', () => {
     const dir = tempDir();
     const legacy = path.join(dir, 'old', 'lyla-memory.json');
-    const target = path.join(dir, 'new', 'memory', 'lyla-memory.json');
-    new MemoryStore(legacy).remember('Prefers tea');
-    expect(adoptMemoryFile(legacy, target)).toBe(true);
-    expect(new MemoryStore(target).list().map((e) => e.content)).toEqual(['Prefers tea']);
-    expect(adoptMemoryFile(legacy, target)).toBe(false);
-  });
-
-  it('leaves an empty old file behind', () => {
-    const dir = tempDir();
-    const legacy = path.join(dir, 'old.json');
-    new MemoryStore(legacy);
-    expect(adoptMemoryFile(legacy, path.join(dir, 'new.json'))).toBe(false);
+    fs.mkdirSync(path.dirname(legacy), { recursive: true });
+    fs.writeFileSync(legacy, JSON.stringify({ entries: [{ content: 'Prefers tea', importance: 70 }] }));
+    const target = path.join(dir, 'new', 'memory', 'lyla.db');
+    const store = new MemoryStore(target, { legacyJson: [legacy] });
+    expect(store.list().map((e) => e.content)).toEqual(['Prefers tea']);
+    expect(store.list()[0]).toMatchObject({ pinned: true, source: 'imported' });
+    store.close();
+    expect(fs.existsSync(legacy)).toBe(false);
+    expect(fs.existsSync(`${legacy}.migrated.bak`)).toBe(true);
+    // Read only once.
+    const again = new MemoryStore(target, { legacyJson: [legacy] });
+    expect(again.list()).toHaveLength(1);
+    again.close();
   });
 });
 

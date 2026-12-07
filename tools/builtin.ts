@@ -141,15 +141,15 @@ function memoryRememberTool(memory: MemoryStore): ToolDefinition<{ content: stri
     description: 'Store a useful long-term memory about the user, preference, or project decision.',
     permission: 'file_modify',
     inputSchema: z.object({
-      content: z.string(),
+      content: z.string().describe('The fact, written so it makes sense on its own'),
       tags: z.array(z.string()).optional(),
     }),
-    async execute({ content, tags }, ctx) {
+    async execute({ content }, ctx) {
       const confirmed = await ctx.confirm(`Remember: "${content}"?`);
       if (!confirmed) {
         return { ok: false, output: '', error: 'User declined to store that memory.' };
       }
-      const entry = memory.remember(content, { kind: 'long', tags: tags ?? [], importance: 70 });
+      const entry = memory.remember(content, { importance: 70 });
       return { ok: true, output: `Remembered: ${entry.content}`, data: entry };
     },
   };
@@ -158,20 +158,26 @@ function memoryRememberTool(memory: MemoryStore): ToolDefinition<{ content: stri
 function memoryRecallTool(memory: MemoryStore): ToolDefinition<{ query: string }> {
   return {
     name: 'memory_recall',
-    description: 'Search stored memories relevant to a query.',
+    description:
+      'Search long-term memory, including faded memories and past conversations. Use when the user asks "do you remember…" or refers to something from before.',
     permission: 'file_read',
     inputSchema: z.object({
       query: z.string(),
     }),
     async execute({ query }) {
-      const hits = memory.search(query, 8);
-      if (!hits.length) {
+      const hits = await memory.recall(query, { includeArchived: true, budgetTokens: 1200, limit: 10 });
+      const episodes = memory.searchEpisodes(query, 3);
+      if (!hits.length && !episodes.length) {
         return { ok: true, output: 'No matching memories found.' };
       }
+      const lines = [
+        ...hits.map((h) => `- ${h.content}`),
+        ...episodes.map((e) => `- Conversation on ${new Date(e.endedAt).toDateString()}: ${e.summary}`),
+      ];
       return {
         ok: true,
-        output: hits.map((h) => `- ${h.content}`).join('\n'),
-        data: hits,
+        output: lines.join('\n'),
+        data: { facts: hits, episodes },
       };
     },
   };
@@ -196,6 +202,8 @@ function memoryForgetTool(memory: MemoryStore): ToolDefinition<{ query: string }
         return { ok: false, output: '', error: 'User declined forget request.' };
       }
       const removed = memory.forgetIds(matches.map((m) => m.id));
+      // Also take it out of saved conversations, so it is not learned again.
+      memory.scrub(query);
       return {
         ok: true,
         output: `Forgot ${removed.length} memor${removed.length === 1 ? 'y' : 'ies'}.`,

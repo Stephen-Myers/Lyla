@@ -41,7 +41,7 @@ export function StorageSection() {
     <section className="storage-section">
       <h2 style={{ marginTop: '0.5rem' }}>Storage</h2>
       <p className="plugin-intro">
-        Old logs and screenshots are removed on their own. Memory is only changed by asking LYLA to forget.
+        Old logs and screenshots are removed on their own. Memory is managed in the Brain panel.
       </p>
       {!usage && <p className="plugin-desc">Measuring…</p>}
       {usage?.map((item) => (

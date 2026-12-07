@@ -73,7 +73,7 @@ describe('memory store', () => {
   it('remembers and recalls facts', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lyla-mem-'));
     const store = new MemoryStore(path.join(dir, 'mem.json'));
-    store.remember('User wants to learn Japanese', { kind: 'long', tags: ['learning'] });
+    store.remember('User wants to learn Japanese', { kind: 'goal', tags: ['learning'] });
     const hits = store.search('Japanese');
     expect(hits.length).toBeGreaterThan(0);
     expect(hits[0].content).toContain('Japanese');

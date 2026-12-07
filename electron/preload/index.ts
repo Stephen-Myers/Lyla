@@ -8,6 +8,8 @@ import {
   type PluginInfo,
   type SpeakPayload,
   type StreamChunk,
+  type BrainRequest,
+  type BrainSnapshot,
   type StorageUsage,
   type SystemTelemetry,
   type UiMode,
@@ -38,6 +40,8 @@ export interface LylaBridge {
   uninstallPlugin: (id: string) => Promise<PluginInstallResult>;
   onPluginsChanged: (cb: (plugins: PluginInfo[]) => void) => () => void;
   getStorage: () => Promise<StorageUsage[]>;
+  memory: <T = unknown>(request: BrainRequest) => Promise<T>;
+  onBrain: (cb: (snapshot: BrainSnapshot) => void) => () => void;
   clearStorage: (id: string) => Promise<StorageUsage[]>;
 }
 
@@ -109,6 +113,12 @@ const bridge: LylaBridge = {
   installPlugin: () => ipcRenderer.invoke(IPC.INSTALL_PLUGIN),
   uninstallPlugin: (id) => ipcRenderer.invoke(IPC.UNINSTALL_PLUGIN, id),
   getStorage: () => ipcRenderer.invoke(IPC.GET_STORAGE),
+  memory: (request) => ipcRenderer.invoke(IPC.MEMORY, request),
+  onBrain: (cb) => {
+    const listener = (_event: IpcRendererEvent, snapshot: BrainSnapshot) => cb(snapshot);
+    ipcRenderer.on(IPC.BRAIN, listener);
+    return () => ipcRenderer.removeListener(IPC.BRAIN, listener);
+  },
   clearStorage: (id) => ipcRenderer.invoke(IPC.CLEAR_STORAGE, id),
   onPluginsChanged: (cb) => {
     const listener = (_event: IpcRendererEvent, plugins: PluginInfo[]) => cb(plugins);

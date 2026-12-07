@@ -146,6 +146,86 @@ export interface PluginConfigEntry {
   settings: Record<string, unknown>;
 }
 
+/**
+ * How LYLA saves what she learns from conversations:
+ * - auto: everything she learns is saved.
+ * - ask-sensitive: ordinary facts are saved; health, relationships, money,
+ *   and anything seen on screen wait for approval in the Brain panel.
+ * - ask: everything waits for approval.
+ */
+export type MemorySavePolicy = 'auto' | 'ask-sensitive' | 'ask';
+
+export interface MemoryConfig {
+  /** Learn facts and episode summaries from conversations on her own. */
+  autoLearn: boolean;
+  savePolicy: MemorySavePolicy;
+  /** Local embeddings through Ollama; off means keyword search only. */
+  embeddings: 'ollama' | 'off';
+  embeddingModel: string;
+  ollamaUrl: string;
+  /** Model for summaries and learning; blank uses the chat model. */
+  backgroundModel: string;
+}
+
+export type FactKind = 'fact' | 'preference' | 'person' | 'goal' | 'event' | 'note';
+export type FactStatus = 'active' | 'pending' | 'archived' | 'superseded';
+/** Always-in-prompt notes, edited in the Brain panel. */
+export type CoreSection = 'about_you' | 'relationship' | 'goals';
+
+export interface MemoryFact {
+  id: string;
+  content: string;
+  kind: FactKind;
+  status: FactStatus;
+  pinned: boolean;
+  sensitive: boolean;
+  importance: number;
+  source: 'user' | 'learned' | 'imported';
+  /** Set on a pending suggestion to add this to a core section. */
+  coreSection: CoreSection | null;
+  episodeId: string | null;
+  createdAt: number;
+  updatedAt: number;
+  lastRecalledAt: number | null;
+  recallCount: number;
+}
+
+export interface MemoryEpisode {
+  id: string;
+  startedAt: number;
+  endedAt: number;
+  summary: string;
+  topics: string[];
+  mood: string;
+  openThreads: string[];
+}
+
+/** What the Brain panel shows. */
+export interface BrainSnapshot {
+  /** Facts used for the latest reply. */
+  used: MemoryFact[];
+  /** Learned facts waiting for approval. */
+  pending: MemoryFact[];
+  core: Record<CoreSection, string>;
+  stats: { active: number; archived: number; pending: number; episodes: number; messages: number };
+  embeddings: 'ready' | 'off' | 'unavailable';
+  /** A background learning pass is running. */
+  learning: boolean;
+}
+
+export type BrainRequest =
+  | { action: 'get' }
+  | { action: 'search'; query: string; includeArchived?: boolean }
+  | { action: 'episodes'; limit?: number }
+  | { action: 'forget'; id: string }
+  | { action: 'pin'; id: string; pinned: boolean }
+  | { action: 'approve'; id: string }
+  | { action: 'reject'; id: string }
+  | { action: 'setCore'; section: CoreSection; content: string }
+  | { action: 'learnNow' }
+  | { action: 'export' }
+  | { action: 'wipe' };
+
 export interface LylaConfig {
   version: number;
   uiMode: UiMode;
@@ -156,6 +236,7 @@ export interface LylaConfig {
   llm: LlmConfig;
   logging: LoggingConfig;
   vision: VisionConfig;
+  memory: MemoryConfig;
   /** Keyed by plugin id. */
   plugins: Record<string, PluginConfigEntry>;
 }
@@ -265,6 +346,8 @@ export const IPC = {
   CONFIRM_CLOSED: 'lyla:confirm-closed',
   RUN_COMMAND: 'lyla:run-command',
   GET_STORAGE: 'lyla:get-storage',
+  MEMORY: 'lyla:memory',
+  BRAIN: 'lyla:brain',
   CLEAR_STORAGE: 'lyla:clear-storage',
   SPEAK: 'lyla:speak',
   STOP_SPEAK: 'lyla:stop-speak',
