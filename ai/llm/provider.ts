@@ -1,6 +1,11 @@
 import type { LlmConfig } from '../../shared/types';
 import { DEFAULT_MODELS } from '../../config/llmDefaults';
-import { ANTHROPIC_MIN_MAX_TOKENS, anthropicRequestBase, toAnthropicMessages } from './anthropic';
+import {
+  ANTHROPIC_MIN_MAX_TOKENS,
+  anthropicRequestBase,
+  anthropicSystemBlocks,
+  toAnthropicMessages,
+} from './anthropic';
 
 export interface LlmMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
@@ -208,7 +213,7 @@ class AnthropicProvider implements LLMProvider {
   constructor(private config: LlmConfig) {}
 
   async *completeStream(request: LlmCompletionRequest): AsyncGenerator<LlmStreamEvent> {
-    const system = request.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
+    const system = anthropicSystemBlocks(request.messages);
     const messages = toAnthropicMessages(request.messages);
 
     const tools = request.tools?.map((t) => ({
@@ -226,10 +231,12 @@ class AnthropicProvider implements LLMProvider {
         body: JSON.stringify({
           ...base.body,
           max_tokens: Math.max(this.config.maxTokens || 0, ANTHROPIC_MIN_MAX_TOKENS),
-          system: system || undefined,
+          system: system.length ? system : undefined,
           messages,
           stream: true,
           tools: tools?.length ? tools : undefined,
+          // Caches the conversation so far; the next tool step or turn reads it back.
+          cache_control: { type: 'ephemeral' },
         }),
         signal: request.signal,
       });

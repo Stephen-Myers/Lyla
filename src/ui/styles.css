@@ -314,7 +314,10 @@ button {
   border-radius: 999px;
   background: var(--cyan);
   opacity: 0.35;
-  height: 8px;
+  height: 28px;
+  /* Animated with transform, which skips layout; 8px of 28px at rest. */
+  transform: scaleY(0.2857);
+  transform-origin: bottom;
 }
 
 .state-listening .waveform span,
@@ -662,8 +665,8 @@ button {
 }
 
 @keyframes wave {
-  0%, 100% { height: 8px; }
-  50% { height: 28px; }
+  0%, 100% { transform: scaleY(0.2857); }
+  50% { transform: scaleY(1); }
 }
 
 @media (max-width: 980px) {
@@ -812,4 +815,33 @@ button {
   resize: vertical;
   font: inherit;
   color: inherit;
+}
+
+.storage-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.35rem 0;
+}
+.storage-label { flex: 1; }
+.storage-size {
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Nothing animates while the window is hidden or minimized. */
+.page-hidden *,
+.page-hidden *::before,
+.page-hidden *::after {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

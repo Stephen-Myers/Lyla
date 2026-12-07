@@ -2,13 +2,19 @@ import fs from 'node:fs/promises';
 import { nativeImage } from 'electron';
 import type { PreparedImage } from '../context';
 import type { CaptureResult } from '../types';
+import { takeCapturedImage } from '../capture/electron';
 
 const MAX_EDGE = 1600;
 
-/** Shrink a capture before it is sent to a vision model. */
+/** Shrink a capture before it is sent to a vision model, straight from memory when possible. */
 export async function preprocessWithElectron(capture: CaptureResult): Promise<PreparedImage> {
-  const original = nativeImage.createFromPath(capture.filePath);
+  const original =
+    takeCapturedImage(capture) ?? (capture.filePath ? nativeImage.createFromPath(capture.filePath) : null);
+  if (!original) {
+    throw new Error('The screenshot is no longer available.');
+  }
   if (original.isEmpty()) {
+    if (!capture.filePath) throw new Error('The screenshot came back empty.');
     const bytes = await fs.readFile(capture.filePath);
     return { bytes, mimeType: 'image/png', width: capture.width, height: capture.height };
   }

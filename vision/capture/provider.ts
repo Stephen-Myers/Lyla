@@ -22,6 +22,8 @@ export interface ScreenCaptureProvider {
   captureRegion(displayId: string, region: Rect): Promise<CaptureResult>;
   /** Optional. Fires when displays are added, removed, or resized. */
   watchDisplays?(onChange: () => void): () => void;
+  /** Optional. Release background resources when vision stops. */
+  dispose?(): void;
 }
 
 export class UnavailableCaptureProvider implements ScreenCaptureProvider {

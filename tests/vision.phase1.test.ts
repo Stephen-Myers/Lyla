@@ -227,12 +227,12 @@ describe('ScreenManager phase 1', () => {
 
     const primary = await manager.captureScreen('main');
     expect(primary.display?.id).toBe('1');
-    expect(fs.existsSync(primary.filePath)).toBe(true);
+    expect(fs.existsSync(primary.filePath!)).toBe(true);
     expect(primary.width).toBe(2560);
 
     const left = await manager.captureScreen('left');
     expect(left.display?.id).toBe('2');
-    expect(fs.existsSync(left.filePath)).toBe(true);
+    expect(fs.existsSync(left.filePath!)).toBe(true);
 
     const window = await manager.getActiveWindow(true);
     expect(window?.application).toBe('Google Chrome');

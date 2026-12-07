@@ -47,10 +47,24 @@ const HISTORY_LIMIT = 24;
  */
 export const VISUAL_CONTEXT_MAX_AGE_MS = 2 * 60_000;
 
+/**
+ * Snapshots carry the whole conversation to the window, so they go out at
+ * most this often. Streaming a reply used to send one per token.
+ */
+export const SNAPSHOT_INTERVAL_MS = 80;
+
+/** Chat messages kept in memory. Older ones fall off the top of the chat. */
+export const MAX_MESSAGES_IN_MEMORY = 300;
+
+/** How often system telemetry refreshes while the window is visible. */
+const TELEMETRY_INTERVAL_MS = 5000;
+
 export interface AssistantEvents {
   stream: (chunk: StreamChunk) => void;
   state: (state: AssistantState) => void;
   snapshot: (snapshot: AssistantSnapshot) => void;
+  /** CPU, memory, and battery, sent on their own so they do not resend the chat. */
+  telemetry: (telemetry: SystemTelemetry) => void;
   confirm: (payload: { id: string; message: string }) => void;
   /** A confirmation ended without the user answering (timeout, Stop, or a new message). */
   confirmClosed: (id: string) => void;
@@ -87,6 +101,9 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   private abort: AbortController | null = null;
   private pendingConfirms = new Map<string, { resolve: (ok: boolean) => void; timer: ReturnType<typeof setTimeout> }>();
   private telemetryTimer: NodeJS.Timeout | null = null;
+  private telemetryActive = true;
+  private snapshotTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastSnapshotAt = 0;
   private screens: ScreenManager;
   private plugins: PluginHost;
   private pluginManager: PluginManager;
@@ -232,14 +249,35 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     this.screens.start();
     this.plugins.start();
     void this.pluginManager.sync();
+    this.startTelemetry();
+  }
+
+  /** Telemetry only refreshes while someone can see it. */
+  setTelemetryActive(active: boolean): void {
+    if (active === this.telemetryActive) return;
+    this.telemetryActive = active;
+    if (active) this.startTelemetry();
+    else this.stopTelemetry();
+  }
+
+  private startTelemetry(): void {
+    this.stopTelemetry();
+    if (!this.telemetryActive) return;
     void this.refreshTelemetry();
     this.telemetryTimer = setInterval(() => {
       void this.refreshTelemetry();
-    }, 5000);
+    }, TELEMETRY_INTERVAL_MS);
+  }
+
+  private stopTelemetry(): void {
+    if (this.telemetryTimer) clearInterval(this.telemetryTimer);
+    this.telemetryTimer = null;
   }
 
   stopServices(): void {
-    if (this.telemetryTimer) clearInterval(this.telemetryTimer);
+    this.stopTelemetry();
+    if (this.snapshotTimer) clearTimeout(this.snapshotTimer);
+    this.snapshotTimer = null;
     this.screens.stop();
     this.plugins.stop();
     for (const timer of this.pluginSnapshotTimers.values()) clearTimeout(timer);
@@ -486,11 +524,10 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       if (signal.aborted) return;
 
       const visual = this.screens.getRecentVisualContext(VISUAL_CONTEXT_MAX_AGE_MS);
+      // The stable part comes first so providers can cache it across turns;
+      // memories and what was last seen change every turn and come after.
       const system = [
         buildSystemPrompt(this.config.personality, this.config.user, personalityCtx),
-        '',
-        'Relevant memories:',
-        memoryBlock,
         '',
         `LLM provider: ${this.config.llm.provider} (${this.config.llm.model || 'default'}).`,
         '',
@@ -502,14 +539,19 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
         'Without one, you have not looked recently: capture again before describing what is on screen now.',
         'Do not invent text that was not in that context. Do not claim you researched the web unless a search tool ran.',
         ...this.plugins.promptHints(),
-        visual
-          ? `\nLatest visual context (what you saw ${describeAge(visual.ageMs)}):\n${formatVisualContextForPrompt(visual.context)}`
-          : '',
       ]
         .filter((line) => line !== '')
         .join('\n');
+      const volatile = [
+        `Relevant memories:\n${memoryBlock}`,
+        visual
+          ? `Latest visual context (what you saw ${describeAge(visual.ageMs)}):\n${formatVisualContextForPrompt(visual.context)}`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
 
-      const llmMessages = this.buildLlmMessages(system);
+      const llmMessages = this.buildLlmMessages(system, volatile);
       const pendingToolCalls: Array<{ id: string; name: string; arguments: string }> = [];
       let stepContent = '';
 
@@ -589,7 +631,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
    * orphans on either side are dropped (a cut at the history limit or a
    * stopped reply can leave them).
    */
-  private buildLlmMessages(system: string): LlmMessage[] {
+  private buildLlmMessages(system: string, volatile = ''): LlmMessage[] {
     const history = this.messages
       .filter((m) => m.status !== 'cancelled')
       .filter((m) => m.role === 'user' || m.role === 'assistant' || m.role === 'tool')
@@ -637,6 +679,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
 
     return [
       { role: 'system', content: system },
+      ...(volatile ? [{ role: 'system' as const, content: volatile }] : []),
       ...complete.map((m) => ({
         role: m.role as LlmMessage['role'],
         content: m.content,
@@ -769,18 +812,43 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   }
 
   private setState(state: AssistantState): void {
+    if (state === this.state) return;
     this.state = state;
     this.emit('state', state);
   }
 
+  /** Send a snapshot soon. Calls within SNAPSHOT_INTERVAL_MS share one. */
   private emitSnapshot(): void {
+    if (this.snapshotTimer) return;
+    const wait = SNAPSHOT_INTERVAL_MS - (Date.now() - this.lastSnapshotAt);
+    if (wait <= 0) {
+      this.flushSnapshot();
+      return;
+    }
+    this.snapshotTimer = setTimeout(() => this.flushSnapshot(), wait);
+  }
+
+  private flushSnapshot(): void {
+    if (this.snapshotTimer) clearTimeout(this.snapshotTimer);
+    this.snapshotTimer = null;
+    this.lastSnapshotAt = Date.now();
+    this.trimMessages();
     this.emit('snapshot', this.getSnapshot());
+  }
+
+  /** Drop the oldest messages past the cap, but never one still being written. */
+  private trimMessages(): void {
+    const excess = this.messages.length - MAX_MESSAGES_IN_MEMORY;
+    if (excess <= 0) return;
+    let cut = 0;
+    while (cut < excess && this.messages[cut]?.status !== 'streaming') cut++;
+    if (cut) this.messages.splice(0, cut);
   }
 
   private async refreshTelemetry(): Promise<void> {
     try {
       this.telemetry = await collectTelemetry();
-      this.emit('snapshot', this.getSnapshot());
+      this.emit('telemetry', this.telemetry);
     } catch (error) {
       logger.warn('telemetry', 'Failed to collect telemetry', error);
     }

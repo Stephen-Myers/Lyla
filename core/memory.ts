@@ -90,13 +90,23 @@ export class MemoryStore {
     } catch (error) {
       logger.error('memory', 'Failed to load memory store', error);
       this.data = { entries: [] };
+      // Keep the unreadable file instead of overwriting it on the next save.
+      try {
+        if (fs.existsSync(this.filePath)) fs.renameSync(this.filePath, `${this.filePath}.corrupt-${Date.now()}.bak`);
+      } catch {
+        // Nothing more to do; the next save still writes a fresh file.
+      }
     }
   }
 
   private save(): void {
     try {
       fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
-      fs.writeFileSync(this.filePath, JSON.stringify(this.data, null, 2), 'utf8');
+      // Write a temporary file, then rename it over the old one, so a crash
+      // mid-write never leaves half a memory file.
+      const temp = `${this.filePath}.tmp`;
+      fs.writeFileSync(temp, JSON.stringify(this.data, null, 2), 'utf8');
+      fs.renameSync(temp, this.filePath);
     } catch (error) {
       logger.error('memory', 'Failed to save memory store', error);
     }

@@ -19,6 +19,21 @@ import { createWindowInspector } from '../window/create';
 export interface ElectronCaptureOptions {
   captureDir: string;
   inspector?: WindowInspector;
+  /** Whether to save each capture as a PNG. Read on every capture so Settings apply at once. */
+  keepCaptures?: () => boolean;
+}
+
+/**
+ * Captured images waiting for the vision model, kept in memory. Encoding a
+ * full-resolution PNG, writing it, and reading it back cost more than the look.
+ */
+const capturedImages = new WeakMap<CaptureResult, NativeImage>();
+
+/** Hand over a capture's image once. Later calls return undefined so memory is freed. */
+export function takeCapturedImage(capture: CaptureResult): NativeImage | undefined {
+  const image = capturedImages.get(capture);
+  capturedImages.delete(capture);
+  return image;
 }
 
 export function createElectronCaptureProvider(
@@ -31,10 +46,16 @@ class ElectronScreenCaptureProvider implements ScreenCaptureProvider {
   readonly id = 'electron-desktop-capturer';
   private readonly captureDir: string;
   private readonly inspector: WindowInspector;
+  private readonly keepCaptures: () => boolean;
 
   constructor(options: ElectronCaptureOptions) {
     this.captureDir = options.captureDir;
     this.inspector = options.inspector ?? createWindowInspector();
+    this.keepCaptures = options.keepCaptures ?? (() => false);
+  }
+
+  dispose(): void {
+    this.inspector.dispose?.();
   }
 
   async listDisplays(): Promise<ConnectedDisplay[]> {
@@ -224,17 +245,23 @@ class ElectronScreenCaptureProvider implements ScreenCaptureProvider {
     image: NativeImage;
     cursor: CursorInfo | null;
   }): Promise<CaptureResult> {
-    await fs.mkdir(this.captureDir, { recursive: true });
     if (input.image.isEmpty()) {
       throw new Error('Screen capture returned an empty image.');
     }
-    const png = input.image.toPNG();
-    const hash = createHash('sha256').update(png).digest('hex').slice(0, 16);
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const filePath = path.join(this.captureDir, `${input.kind}-${stamp}-${hash}.png`);
-    await fs.writeFile(filePath, png);
     const size = input.image.getSize();
-    return {
+    const thumbnail = input.image.resize({ width: 64, quality: 'good' });
+    const hash = createHash('sha256').update(thumbnail.toBitmap()).digest('hex').slice(0, 16);
+    let filePath: string | null = null;
+    let byteLength = 0;
+    if (this.keepCaptures()) {
+      await fs.mkdir(this.captureDir, { recursive: true });
+      const png = input.image.toPNG();
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      filePath = path.join(this.captureDir, `${input.kind}-${stamp}-${hash}.png`);
+      await fs.writeFile(filePath, png);
+      byteLength = png.byteLength;
+    }
+    const result: CaptureResult = {
       kind: input.kind,
       display: input.display,
       window: input.window,
@@ -243,11 +270,13 @@ class ElectronScreenCaptureProvider implements ScreenCaptureProvider {
       height: size.height,
       filePath,
       mimeType: 'image/png',
-      byteLength: png.byteLength,
+      byteLength,
       hash,
       capturedAt: Date.now(),
       cursor: input.cursor,
     };
+    capturedImages.set(result, input.image);
+    return result;
   }
 }
 

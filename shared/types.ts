@@ -106,6 +106,8 @@ export interface VisionConfig {
   model: string;
   excludedApplications: string[];
   excludedDisplayIds: string[];
+  /** Save each screenshot as a PNG for debugging. Off: images stay in memory only. */
+  keepCaptures: boolean;
 }
 
 export interface VisionSnapshot {
@@ -237,6 +239,15 @@ export interface SpeakPayload {
   text: string;
 }
 
+/** What one kind of LYLA's files uses on disk (Settings → Storage). */
+export interface StorageUsage {
+  id: string;
+  label: string;
+  files: number;
+  bytes: number;
+  clearable: boolean;
+}
+
 export const IPC = {
   GET_CONFIG: 'lyla:get-config',
   SET_CONFIG: 'lyla:set-config',
@@ -246,11 +257,15 @@ export const IPC = {
   SET_UI_MODE: 'lyla:set-ui-mode',
   STREAM: 'lyla:stream',
   STATE: 'lyla:state',
+  /** Assistant snapshots (chat, activity, vision). The name is historical. */
   TELEMETRY: 'lyla:telemetry',
+  SYSTEM_TELEMETRY: 'lyla:system-telemetry',
   CONFIRM: 'lyla:confirm',
   CONFIRM_RESPONSE: 'lyla:confirm-response',
   CONFIRM_CLOSED: 'lyla:confirm-closed',
   RUN_COMMAND: 'lyla:run-command',
+  GET_STORAGE: 'lyla:get-storage',
+  CLEAR_STORAGE: 'lyla:clear-storage',
   SPEAK: 'lyla:speak',
   STOP_SPEAK: 'lyla:stop-speak',
   PLUGIN_SNAPSHOT: 'lyla:plugin-snapshot',

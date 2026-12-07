@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AssistantSnapshot,
   AssistantState,
   LylaConfig,
+  SystemTelemetry,
   UiMode,
 } from '@shared/types';
 import { HoloAvatar } from './components/HoloAvatar';
@@ -14,6 +15,13 @@ import { ConfirmBanner } from './components/ConfirmBanner';
 import { VisionPanel } from './components/VisionPanel';
 import { PluginBoundary, usePlugins } from './plugins';
 import { useVoicePlayback } from './hooks/useVoicePlayback';
+
+// Each panel re-renders only when its own props change, not on every snapshot.
+const Avatar = memo(HoloAvatar);
+const Telemetry = memo(TelemetryPanel);
+const Vision = memo(VisionPanel);
+const Activity = memo(ActivityFeed);
+const Chat = memo(ChatPanel);
 
 const emptySnapshot: AssistantSnapshot = {
   state: 'idle',
@@ -30,6 +38,7 @@ export function App() {
   const [config, setConfig] = useState<LylaConfig | null>(null);
   const [snapshot, setSnapshot] = useState<AssistantSnapshot>(emptySnapshot);
   const [state, setState] = useState<AssistantState>('idle');
+  const [telemetry, setTelemetry] = useState<SystemTelemetry | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [confirm, setConfirm] = useState<{ id: string; message: string } | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
@@ -63,6 +72,7 @@ export function App() {
         setState(s.state);
       }),
       api.onState((s) => setState(s)),
+      api.onTelemetry((t) => setTelemetry(t)),
       api.onConfirm((payload) => setConfirm(payload)),
       api.onConfirmClosed((id) => setConfirm((current) => (current?.id === id ? null : current))),
     ];
@@ -73,6 +83,7 @@ export function App() {
       if (snap) {
         setSnapshot(snap);
         setState(snap.state);
+        setTelemetry((current) => current ?? snap.telemetry);
       }
     })();
 
@@ -83,10 +94,10 @@ export function App() {
 
   const modeClass = useMemo(() => `app mode-${mode} state-${state}`, [mode, state]);
 
-  async function send(text: string) {
+  const send = useCallback((text: string) => {
     if (!window.lyla || !text.trim()) return;
-    await window.lyla.sendMessage(text.trim());
-  }
+    void window.lyla.sendMessage(text.trim());
+  }, []);
 
   async function changeMode(next: UiMode) {
     if (!window.lyla) return;
@@ -160,7 +171,7 @@ export function App() {
         <aside className="panel side-left">
           <div className="panel-header">Presence</div>
           <div className="avatar-stage">
-            <HoloAvatar state={state} />
+            <Avatar state={state} />
             <div className="state-label">{state}</div>
             <div className="waveform" aria-hidden>
               <span /><span /><span /><span /><span />
@@ -168,19 +179,19 @@ export function App() {
           </div>
           <div className="panel-header">Vision</div>
           <div className="panel-body">
-            <VisionPanel vision={snapshot.vision} />
+            <Vision vision={snapshot.vision} />
           </div>
           <div className="panel-header">Telemetry</div>
           <div className="panel-body">
-            <TelemetryPanel telemetry={snapshot.telemetry} />
+            <Telemetry telemetry={telemetry} />
           </div>
         </aside>
 
         <main className="panel chat-panel">
           <div className="panel-header">Conversation</div>
-          <ChatPanel
+          <Chat
             messages={snapshot.messages}
-            onSend={(t) => void send(t)}
+            onSend={send}
             inputRef={inputRef}
             disabled={!window.lyla}
           />
@@ -189,7 +200,7 @@ export function App() {
         <aside className="panel side-right">
           <div className="panel-header">Activity</div>
           <div className={`panel-body${pluginPanels.length ? ' activity-compact' : ''}`}>
-            <ActivityFeed activities={snapshot.activities} />
+            <Activity activities={snapshot.activities} />
           </div>
           {pluginPanels.map(({ info, parts }) => {
             const Panel = parts!.Panel!;

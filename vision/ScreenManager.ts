@@ -90,6 +90,7 @@ export class ScreenManager extends EventEmitter<VisionEventMap> {
     this.stopSampler();
     this.unwatchDisplays?.();
     this.unwatchDisplays = null;
+    this.capture.dispose?.();
   }
 
   getSnapshot(): VisionSnapshot {

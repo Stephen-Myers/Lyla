@@ -8,6 +8,8 @@ import {
   type PluginInfo,
   type SpeakPayload,
   type StreamChunk,
+  type StorageUsage,
+  type SystemTelemetry,
   type UiMode,
 } from '../../shared/types';
 
@@ -22,6 +24,7 @@ export interface LylaBridge {
   onStream: (cb: (chunk: StreamChunk) => void) => () => void;
   onState: (cb: (state: AssistantState) => void) => () => void;
   onSnapshot: (cb: (snapshot: AssistantSnapshot) => void) => () => void;
+  onTelemetry: (cb: (telemetry: SystemTelemetry) => void) => () => void;
   onConfirm: (cb: (payload: { id: string; message: string }) => void) => () => void;
   onConfirmClosed: (cb: (id: string) => void) => () => void;
   onSpeak: (cb: (payload: SpeakPayload) => void) => () => void;
@@ -34,6 +37,8 @@ export interface LylaBridge {
   installPlugin: () => Promise<PluginInstallResult>;
   uninstallPlugin: (id: string) => Promise<PluginInstallResult>;
   onPluginsChanged: (cb: (plugins: PluginInfo[]) => void) => () => void;
+  getStorage: () => Promise<StorageUsage[]>;
+  clearStorage: (id: string) => Promise<StorageUsage[]>;
 }
 
 export interface PluginInstallResult {
@@ -64,6 +69,11 @@ const bridge: LylaBridge = {
     const listener = (_event: IpcRendererEvent, snapshot: AssistantSnapshot) => cb(snapshot);
     ipcRenderer.on(IPC.TELEMETRY, listener);
     return () => ipcRenderer.removeListener(IPC.TELEMETRY, listener);
+  },
+  onTelemetry: (cb) => {
+    const listener = (_event: IpcRendererEvent, telemetry: SystemTelemetry) => cb(telemetry);
+    ipcRenderer.on(IPC.SYSTEM_TELEMETRY, listener);
+    return () => ipcRenderer.removeListener(IPC.SYSTEM_TELEMETRY, listener);
   },
   onConfirm: (cb) => {
     const listener = (_event: IpcRendererEvent, payload: { id: string; message: string }) =>
@@ -98,6 +108,8 @@ const bridge: LylaBridge = {
   setPluginEnabled: (id, enabled) => ipcRenderer.invoke(IPC.SET_PLUGIN_ENABLED, id, enabled),
   installPlugin: () => ipcRenderer.invoke(IPC.INSTALL_PLUGIN),
   uninstallPlugin: (id) => ipcRenderer.invoke(IPC.UNINSTALL_PLUGIN, id),
+  getStorage: () => ipcRenderer.invoke(IPC.GET_STORAGE),
+  clearStorage: (id) => ipcRenderer.invoke(IPC.CLEAR_STORAGE, id),
   onPluginsChanged: (cb) => {
     const listener = (_event: IpcRendererEvent, plugins: PluginInfo[]) => cb(plugins);
     ipcRenderer.on(IPC.PLUGINS_CHANGED, listener);

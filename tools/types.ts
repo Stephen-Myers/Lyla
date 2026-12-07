@@ -41,13 +41,16 @@ export interface ToolDefinition<TInput = unknown> {
 
 export class ToolRegistry {
   private tools = new Map<string, ToolDefinition<any>>();
+  /** Schemas are built once, not on every model request. */
+  private llmTools: ReturnType<ToolRegistry['toLlmTools']> | null = null;
 
   register<T>(tool: ToolDefinition<T>): void {
     this.tools.set(tool.name, tool as ToolDefinition<any>);
+    this.llmTools = null;
   }
 
   unregister(name: string): void {
-    this.tools.delete(name);
+    if (this.tools.delete(name)) this.llmTools = null;
   }
 
   get(name: string): ToolDefinition<any> | undefined {
@@ -63,11 +66,12 @@ export class ToolRegistry {
     description: string;
     parameters: Record<string, unknown>;
   }> {
-    return this.list().map((tool) => ({
+    this.llmTools ??= this.list().map((tool) => ({
       name: tool.name,
       description: tool.description,
       parameters: zodToJsonSchema(tool.inputSchema),
     }));
+    return this.llmTools;
   }
 }
 

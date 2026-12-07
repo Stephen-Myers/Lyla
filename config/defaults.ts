@@ -75,6 +75,7 @@ export const DEFAULT_CONFIG: LylaConfig = {
     model: '',
     excludedApplications: [],
     excludedDisplayIds: [],
+    keepCaptures: false,
   },
   plugins: {},
 };

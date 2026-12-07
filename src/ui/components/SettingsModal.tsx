@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { LlmProviderId, LylaConfig, PluginInfo, VisionMode } from '@shared/types';
 import type { LoadedPlugin } from '../plugins';
 import { PluginsSection } from './PluginsSection';
+import { StorageSection } from './StorageSection';
 import { DEFAULT_MODELS, modelLooksInvalidForProvider } from '../../../config/llmDefaults';
 
 export function SettingsModal({
@@ -405,6 +406,22 @@ export function SettingsModal({
             </label>
           </div>
 
+          <div className="field">
+            <label>
+              <input
+                type="checkbox"
+                checked={draft.vision.keepCaptures}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    vision: { ...draft.vision, keepCaptures: e.target.checked },
+                  })
+                }
+              />{' '}
+              Save screenshots to disk (for debugging; the newest 50 from the last day are kept)
+            </label>
+          </div>
+
           <PluginsSection
             plugins={plugins}
             settings={draft.plugins}
@@ -419,6 +436,8 @@ export function SettingsModal({
             }
             onPluginsChanged={onPluginsChanged}
           />
+
+          <StorageSection />
         </div>
 
         <div className="settings-actions">

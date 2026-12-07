@@ -112,3 +112,23 @@ function parseToolInput(raw: string): Record<string, unknown> {
     return {};
   }
 }
+
+export interface AnthropicSystemBlock {
+  type: 'text';
+  text: string;
+  cache_control?: { type: 'ephemeral' };
+}
+
+/**
+ * LYLA's system messages become system text blocks. The first one is the
+ * stable prompt (personality, instructions); a cache breakpoint on it lets the
+ * tool definitions and that prompt be read from cache on every later request,
+ * while the per-turn block after it (memories, latest screen) may change.
+ */
+export function anthropicSystemBlocks(messages: LlmMessage[]): AnthropicSystemBlock[] {
+  const blocks: AnthropicSystemBlock[] = messages
+    .filter((m) => m.role === 'system' && m.content.trim())
+    .map((m) => ({ type: 'text', text: m.content }));
+  if (blocks[0]) blocks[0].cache_control = { type: 'ephemeral' };
+  return blocks;
+}

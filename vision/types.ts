@@ -51,9 +51,12 @@ export interface CaptureResult {
   region: Rect | null;
   width: number;
   height: number;
-  filePath: string;
+  /** The saved PNG. Null unless saving screenshots is turned on in Settings. */
+  filePath: string | null;
   mimeType: 'image/png';
+  /** Size of the saved PNG, or 0 when nothing was saved. */
   byteLength: number;
+  /** Fingerprint of a small thumbnail: identical screens share it. */
   hash: string;
   capturedAt: number;
   cursor: CursorInfo | null;

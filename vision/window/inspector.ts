@@ -11,6 +11,8 @@ export interface ForegroundWindow {
 export interface WindowInspector {
   readonly id: string;
   getForegroundWindow(): Promise<ForegroundWindow | null>;
+  /** Release background resources such as helper processes. */
+  dispose?(): void;
 }
 
 export class StubWindowInspector implements WindowInspector {

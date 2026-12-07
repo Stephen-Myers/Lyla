@@ -19,12 +19,19 @@ export interface LogEntry {
   data?: unknown;
 }
 
+/** A log file past this size continues in a new numbered file for the same day. */
+export const MAX_LOG_FILE_BYTES = 10 * 1024 * 1024;
+
 export class Logger {
   private level: LogLevel = 'info';
   private conversationLogging = false;
   private stream: fs.WriteStream | null = null;
   private logPath: string | null = null;
   private root: string | null = null;
+  private dir: string | null = null;
+  private day = '';
+  private part = 1;
+  private bytesWritten = 0;
 
   configure(config: LoggingConfig): void {
     this.level = config.level;
@@ -36,14 +43,41 @@ export class Logger {
       // The app passes its user-data folder. Tests and scripts log under the working folder.
       const root = userDataPath ?? this.root ?? path.join(process.cwd(), 'data');
       this.root = root;
-      const dir = path.join(root, 'logs');
-      fs.mkdirSync(dir, { recursive: true });
-      const day = new Date().toISOString().slice(0, 10);
-      this.logPath = path.join(dir, `lyla-${day}.log`);
-      this.stream = fs.createWriteStream(this.logPath, { flags: 'a' });
+      this.dir = path.join(root, 'logs');
+      fs.mkdirSync(this.dir, { recursive: true });
+      this.day = '';
+      this.openFile();
     } catch {
       // File logging is best-effort.
     }
+  }
+
+  /** The file being written now, so cleanup can leave it alone. */
+  currentLogPath(): string | null {
+    return this.logPath;
+  }
+
+  /**
+   * Open today's file. A new day starts a new file, and a file over
+   * MAX_LOG_FILE_BYTES continues in lyla-<day>-2.log, -3.log, and so on.
+   */
+  private openFile(): void {
+    if (!this.dir) return;
+    this.stream?.end();
+    this.stream = null;
+    const day = new Date().toISOString().slice(0, 10);
+    if (day !== this.day) {
+      this.day = day;
+      this.part = 1;
+    }
+    for (;;) {
+      const name = this.part === 1 ? `lyla-${day}.log` : `lyla-${day}-${this.part}.log`;
+      this.logPath = path.join(this.dir, name);
+      this.bytesWritten = fs.existsSync(this.logPath) ? fs.statSync(this.logPath).size : 0;
+      if (this.bytesWritten < MAX_LOG_FILE_BYTES) break;
+      this.part += 1;
+    }
+    this.stream = fs.createWriteStream(this.logPath, { flags: 'a' });
   }
 
   private shouldLog(level: LogLevel): boolean {
@@ -63,7 +97,19 @@ export class Logger {
     const consoleFn =
       level === 'error' ? console.error : level === 'warn' ? console.warn : console.log;
     consoleFn(`[${entry.ts}] [${level}] [${category}] ${message}`, data ?? '');
+    if (!this.stream) return;
+    try {
+      if (new Date().toISOString().slice(0, 10) !== this.day) {
+        this.openFile();
+      } else if (this.bytesWritten >= MAX_LOG_FILE_BYTES) {
+        this.part += 1;
+        this.openFile();
+      }
+    } catch {
+      // Keep writing to the current file if a new one cannot be opened.
+    }
     this.stream?.write(`${line}\n`);
+    this.bytesWritten += Buffer.byteLength(line) + 1;
   }
 
   debug(category: string, message: string, data?: unknown): void {

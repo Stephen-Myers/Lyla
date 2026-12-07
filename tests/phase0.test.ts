@@ -110,7 +110,7 @@ describe('Anthropic tool round-trip', () => {
     expect(request!.body.model).toBe('claude-opus-5-5');
     expect(request!.body).not.toHaveProperty('temperature');
     expect(request!.body.max_tokens).toBeGreaterThanOrEqual(16_000);
-    expect(request!.body.system).toBe('You are LYLA.');
+    expect(request!.body.system[0].text).toBe('You are LYLA.');
     expect(request!.body.messages.at(-1).content[0].type).toBe('tool_result');
     expect(request!.body.fallbacks).toBe('default');
     expect(request!.headers['anthropic-beta']).toBe('server-side-fallback-2026-07-01');

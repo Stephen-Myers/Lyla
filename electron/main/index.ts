@@ -15,6 +15,7 @@ import { LylaAssistant } from '../../core/assistant';
 import { loadConfig, saveConfig } from '../../config/store';
 import { mergePlugins } from '../../config/defaults';
 import { logger } from '../../core/logging';
+import { Janitor, type RetentionRule } from '../../core/janitor';
 import { adoptMemoryFile, fallbackMemoryPath, memoryPathIn } from '../../core/memory';
 import { IPC, type LylaConfig, type PluginActionResult, type PluginInfo, type UiMode } from '../../shared/types';
 import { PluginInstallError, PluginStore } from '../../core/plugins/store';
@@ -130,8 +131,17 @@ function createWindow(): void {
     void mainWindow.loadFile(path.join(__dirname, '../../dist/index.html'));
   }
 
+  // Telemetry refreshes only while the window can be seen.
+  const updateTelemetry = () =>
+    assistant?.setTelemetryActive(Boolean(mainWindow?.isVisible() && !mainWindow.isMinimized()));
+  mainWindow.on('show', updateTelemetry);
+  mainWindow.on('hide', updateTelemetry);
+  mainWindow.on('minimize', updateTelemetry);
+  mainWindow.on('restore', updateTelemetry);
+
   mainWindow.on('closed', () => {
     mainWindow = null;
+    assistant?.setTelemetryActive(false);
   });
 }
 
@@ -144,6 +154,9 @@ function wireAssistant(instance: LylaAssistant): void {
   });
   instance.on('snapshot', (snapshot) => {
     mainWindow?.webContents.send(IPC.TELEMETRY, snapshot);
+  });
+  instance.on('telemetry', (telemetry) => {
+    mainWindow?.webContents.send(IPC.SYSTEM_TELEMETRY, telemetry);
   });
   instance.on('confirm', (payload) => {
     mainWindow?.webContents.send(IPC.CONFIRM, payload);
@@ -166,6 +179,48 @@ function wireAssistant(instance: LylaAssistant): void {
   instance.on('pluginsChanged', (plugins) => {
     mainWindow?.webContents.send(IPC.PLUGINS_CHANGED, plugins);
   });
+}
+
+let janitor: Janitor | null = null;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** What LYLA keeps in its user-data folder, and for how long. */
+function retentionRules(userData: string, captureDir: string, keepCaptures: boolean): RetentionRule[] {
+  return [
+    {
+      id: 'captures',
+      label: 'Saved screenshots',
+      dir: captureDir,
+      match: /\.(png|jpe?g)$/i,
+      ...(keepCaptures ? { maxFiles: 50, maxAgeMs: DAY_MS } : { maxFiles: 0 }),
+      clearable: true,
+    },
+    {
+      id: 'logs',
+      label: 'Logs',
+      dir: path.join(userData, 'logs'),
+      match: /^lyla-\d{4}-\d{2}-\d{2}(-\d+)?\.log$/,
+      maxAgeMs: 14 * DAY_MS,
+      keep: () => [logger.currentLogPath()],
+      clearable: true,
+    },
+    {
+      id: 'config-backups',
+      label: 'Config backups',
+      dir: userData,
+      match: /^lyla-config\.json\.corrupt-\d+\.bak$/,
+      maxFiles: 3,
+      clearable: true,
+    },
+    {
+      id: 'memory',
+      label: 'Memory',
+      dir: path.dirname(memoryPathIn(userData)),
+      match: /\.json$/,
+      clearable: false,
+    },
+  ];
 }
 
 function registerIpc(): void {
@@ -194,8 +249,13 @@ function registerIpc(): void {
       ),
     });
     assistant?.setConfig(next);
+    // Turning off "Save screenshots" removes the ones already saved.
+    janitor?.sweep();
     return next;
   });
+
+  ipcMain.handle(IPC.GET_STORAGE, () => janitor?.usage() ?? []);
+  ipcMain.handle(IPC.CLEAR_STORAGE, (_event, id: string) => janitor?.clear(id) ?? []);
 
   ipcMain.handle(IPC.GET_SNAPSHOT, () => assistant?.getSnapshot() ?? null);
 
@@ -327,13 +387,19 @@ app.whenReady().then(() => {
   const memoryPath = memoryPathIn(userData);
   adoptMemoryFile(fallbackMemoryPath(), memoryPath);
   const captureDir = path.join(app.getPath('userData'), 'vision-captures');
-  fs.mkdirSync(captureDir, { recursive: true });
   const screenManager = new ScreenManager({
-    capture: createElectronCaptureProvider({ captureDir }),
+    capture: createElectronCaptureProvider({
+      captureDir,
+      keepCaptures: () => (assistant?.getConfig() ?? config).vision.keepCaptures,
+    }),
     privacy: new PrivacyManager(config.vision),
     config: config.vision,
     prepareImage: preprocessWithElectron,
   });
+  janitor = new Janitor(() =>
+    retentionRules(userData, captureDir, (assistant?.getConfig() ?? config).vision.keepCaptures),
+  );
+  janitor.start();
   pluginStore = new PluginStore(path.join(app.getPath('userData'), 'plugins'), isDev ? devPluginDirs() : []);
   registerPluginProtocol(pluginStore);
   assistant = new LylaAssistant(config, { screenManager, memoryPath, pluginSource: pluginStore, pluginRendererUrl });
@@ -358,6 +424,7 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
+  janitor?.stop();
   assistant?.stopServices();
   globalShortcut.unregisterAll();
   if (process.platform !== 'darwin') app.quit();

@@ -41,6 +41,9 @@ LYLA is **already a desktop app** (Electron + React). What's missing is the *com
 | Idle rendering cost: `backdrop-filter` blur and an always-on `pulse-ring` animation | `styles.css:82, 169, 216` | Small, but it runs 24/7 on a second monitor. | Pause animations when the window is hidden or idle. Drop blur in overlay mode. Profile in DevTools before and after. |
 | Tool schemas are converted from Zod again on every loop step | `tools/types.ts:61-71` | Small | Cache them; invalidate when a plugin registers or unregisters. |
 
+**Status (Phase 1, 2026-12-07):** done: snapshot throttling (at most one per 80 ms, history capped at 300 messages in RAM), state events only on change, a separate telemetry channel paused while the window is hidden or minimized, `React.memo` panels, one long-running PowerShell helper for the active window (about 5 ms per lookup after the first, down from about 250 ms), in-memory captures (PNG files only with "Save screenshots to disk"), prompt caching for Anthropic (stable system block marked, per-turn memories and screen after it, automatic caching of the conversation), cached tool schemas, atomic memory saves, and paused or reduced animations. Tests are in `tests/performance.test.ts`.
+Not done: **one-call vision** is deferred, because OpenAI tool results cannot carry images, so it needs the capture tool to hand the picture back as a user turn; it fits better with Phase 5's ambient vision. **Capturing one screen** is not possible with Electron's `desktopCapturer`, which always renders every screen; a native capture library would be needed. **Speech streaming** belongs to Phase 4.
+
 ### 1C. Data that builds up and is never cleaned up
 
 You asked about garbage. Right now **nothing is ever cleaned up automatically**:
@@ -61,6 +64,8 @@ You asked about garbage. Right now **nothing is ever cleaned up automatically**:
 - Chat history in RAM: cap it. Older turns live in the database (Part 2).
 - Memory: consolidation and decay (Part 2).
 - Add a **Settings → Storage** page that shows how much space each category uses and has a Clear button for each.
+
+**Status:** the `Janitor` (`core/janitor.ts`) and Settings → Storage shipped in Phase 1. It runs at startup, every 6 hours, and after Settings are saved. Captures, logs, and `.bak` files follow the rules above; memory is measured but only changes through "forget" until Part 2.
 
 ---
 
@@ -187,7 +192,7 @@ TRIGGER  →  GATE  →  LOOK  →  DECIDE  →  DELIVER  →  LEARN
 | Phase | Scope | Size | Depends on |
 |-------|-------|------|------------|
 | **0. Correctness and safety** ✅ | Bugs 1–8 from Part 1A, plus tests for the Anthropic tool round-trip and `open_application` input | Done 2026-12-07 | — |
-| **1. Performance and janitor** | Snapshot slicing and throttling, telemetry channel, FFI window lookup, in-memory capture pipeline, one-call vision for multimodal models, the `Janitor` and Storage page, React memo, pausing CSS when idle | ~1 week | 0 |
+| **1. Performance and janitor** ✅ | Snapshot slicing and throttling, telemetry channel, FFI window lookup, in-memory capture pipeline, one-call vision for multimodal models, the `Janitor` and Storage page, React memo, pausing CSS when idle (one-call vision and single-screen capture deferred, see 1B) | Done 2026-12-07 | 0 |
 | **2. Memory v2** | SQLite with JSON migration, saved conversations, token-budgeted context with a rolling summary, episodes, fact extraction with dedupe and a review queue, hybrid retrieval, brain panel, consolidation job and decay | 2–3 weeks | 1 |
 | **3. Companion shell** | Overlay window, tray, auto-start, single instance, Do Not Disturb detection, packaging and auto-update | ~1 week | 0 (can run alongside 2) |
 | **4. Voice** | Push-to-talk STT, sentence-by-sentence TTS, barge-in, playback events driving the avatar, then VAD | 1–2 weeks | 3 |

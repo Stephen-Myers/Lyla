@@ -191,7 +191,7 @@ describe('ScreenManager visual context', () => {
       vision,
     });
     const captured = await manager.captureScreen('main', { question: 'What does this equation mean?' });
-    expect(fs.existsSync(captured.filePath)).toBe(true);
+    expect(fs.existsSync(captured.filePath!)).toBe(true);
     expect(question).toBe('What does this equation mean?');
     const context = manager.getVisualContext();
     expect(context?.subject).toBe('Computer Vision');
@@ -221,7 +221,7 @@ describe('ScreenManager visual context', () => {
       vision,
     });
     const captured = await manager.captureScreen();
-    expect(fs.existsSync(captured.filePath)).toBe(true);
+    expect(fs.existsSync(captured.filePath!)).toBe(true);
     const context = manager.getVisualContext();
     expect(context?.source).toBe('metadata');
     expect(manager.getSnapshot().lastObservation).toMatch(/could not read it/i);
