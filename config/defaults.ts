@@ -85,6 +85,8 @@ export function mergeConfig(partial: Partial<LylaConfig> | undefined): LylaConfi
   const merged: LylaConfig = {
     ...DEFAULT_CONFIG,
     ...partial,
+    // Older configs may hold 'immersive', which was removed; it opens as desktop.
+    uiMode: partial.uiMode === 'minimal' ? 'minimal' : 'desktop',
     personality: { ...DEFAULT_CONFIG.personality, ...partial.personality },
     voice: { ...DEFAULT_CONFIG.voice, ...partial.voice },
     permissions: { ...DEFAULT_CONFIG.permissions, ...partial.permissions },

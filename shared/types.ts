@@ -1,6 +1,6 @@
 /** Shared types used by main process, preload, and renderer. */
 
-export type UiMode = 'minimal' | 'desktop' | 'immersive';
+export type UiMode = 'minimal' | 'desktop';
 
 export type AssistantState =
   | 'idle'

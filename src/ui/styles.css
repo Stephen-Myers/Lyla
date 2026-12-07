@@ -158,10 +158,6 @@ button {
   display: none;
 }
 
-.app.mode-immersive .workspace {
-  grid-template-columns: 320px 1fr 340px;
-}
-
 .panel {
   min-height: 0;
   border: 1px solid var(--panel-border);

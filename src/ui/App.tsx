@@ -134,36 +134,30 @@ export function App() {
           </span>
         </div>
         <div className="top-actions">
-          {(['minimal', 'desktop', 'immersive'] as UiMode[]).map((m) => (
-            <button
-              key={m}
-              className={`mode-btn${mode === m ? ' active' : ''}`}
-              onClick={() => void changeMode(m)}
-              type="button"
-            >
-              {m}
+          {mode === 'minimal' ? (
+            <button className="mode-btn" type="button" onClick={() => void changeMode('desktop')}>
+              Exit minimal
             </button>
-          ))}
-          <button
-            className="icon-btn"
-            type="button"
-            onClick={() => {
-              // Reload first: voice commands can change settings (e.g. supervision mode).
-              void window.lyla
-                ?.getConfig()
-                .then(setConfig)
-                .finally(() => setSettingsOpen(true));
-            }}
-          >
-            Settings
-          </button>
-          <button
-            className="icon-btn danger"
-            type="button"
-            onClick={() => void window.lyla?.stop()}
-          >
-            Stop
-          </button>
+          ) : (
+            <>
+              <button className="mode-btn" type="button" onClick={() => void changeMode('minimal')}>
+                Minimal
+              </button>
+              <button
+                className="icon-btn"
+                type="button"
+                onClick={() => {
+                  // Reload first: voice commands can change settings (e.g. supervision mode).
+                  void window.lyla
+                    ?.getConfig()
+                    .then(setConfig)
+                    .finally(() => setSettingsOpen(true));
+                }}
+              >
+                Settings
+              </button>
+            </>
+          )}
         </div>
       </header>
 

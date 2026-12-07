@@ -89,13 +89,18 @@ function resolvePreloadPath(): string {
   return found;
 }
 
+const WINDOW_SIZES: Record<UiMode, { width: number; height: number }> = {
+  minimal: { width: 420, height: 640 },
+  desktop: { width: 1280, height: 820 },
+};
+
 function createWindow(): void {
   const preload = resolvePreloadPath();
   logger.info('electron', 'Using preload', { preload });
 
   mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 820,
+    // Opens at the size of the mode it was left in.
+    ...WINDOW_SIZES[(assistant?.getConfig() ?? loadConfig()).uiMode],
     minWidth: 420,
     minHeight: 520,
     backgroundColor: '#05080f',
@@ -268,18 +273,14 @@ function registerIpc(): void {
     assistant?.abortActive('Stopped by user');
   });
 
-  ipcMain.handle(IPC.SET_UI_MODE, (_event, mode: UiMode) => {
+  ipcMain.handle(IPC.SET_UI_MODE, (_event, requested: UiMode) => {
+    const mode: UiMode = requested === 'minimal' ? 'minimal' : 'desktop';
     assistant?.setUiMode(mode);
     const current = assistant?.getConfig() ?? loadConfig();
     saveConfig({ ...current, uiMode: mode });
     if (!mainWindow) return mode;
-    if (mode === 'minimal') {
-      mainWindow.setSize(420, 640, true);
-    } else if (mode === 'immersive') {
-      mainWindow.setSize(1480, 920, true);
-    } else {
-      mainWindow.setSize(1280, 820, true);
-    }
+    const size = WINDOW_SIZES[mode];
+    mainWindow.setSize(size.width, size.height, true);
     return mode;
   });
 
