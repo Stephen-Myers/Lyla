@@ -51,6 +51,8 @@ export class ScreenManager extends EventEmitter<VisionEventMap> {
   private vision: VisionProvider | null;
   private prepareImage: (capture: CaptureResult) => Promise<PreparedImage>;
   private lastContext: VisualContext | null = null;
+  /** When the capture behind lastContext was taken. */
+  private lastContextAt: number | null = null;
 
   constructor(options: ScreenManagerOptions) {
     super();
@@ -110,6 +112,16 @@ export class ScreenManager extends EventEmitter<VisionEventMap> {
 
   getVisualContext(): VisualContext | null {
     return this.lastContext;
+  }
+
+  /** The last look at the screen, only if it was taken within maxAgeMs. */
+  getRecentVisualContext(
+    maxAgeMs: number,
+    now = Date.now(),
+  ): { context: VisualContext; ageMs: number } | null {
+    if (!this.lastContext || this.lastContextAt == null) return null;
+    const ageMs = Math.max(0, now - this.lastContextAt);
+    return ageMs <= maxAgeMs ? { context: this.lastContext, ageMs } : null;
   }
 
   async listDisplays(force = false): Promise<ConnectedDisplay[]> {
@@ -251,6 +263,7 @@ export class ScreenManager extends EventEmitter<VisionEventMap> {
     windowBefore: ActiveWindowInfo | null,
     options: VisionLookOptions | undefined,
   ): Promise<void> {
+    this.lastContextAt = result.capturedAt;
     if (!this.vision) {
       this.lastContext = null;
       this.lastObservation = summarizeCapture(result, windowBefore);

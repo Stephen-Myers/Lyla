@@ -24,6 +24,7 @@ export class Logger {
   private conversationLogging = false;
   private stream: fs.WriteStream | null = null;
   private logPath: string | null = null;
+  private root: string | null = null;
 
   configure(config: LoggingConfig): void {
     this.level = config.level;
@@ -32,16 +33,9 @@ export class Logger {
 
   initFileSink(userDataPath?: string): void {
     try {
-      let root = userDataPath;
-      if (!root) {
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-require-imports
-          const { app } = require('electron') as typeof import('electron');
-          root = app.getPath('userData');
-        } catch {
-          root = path.join(process.cwd(), 'data');
-        }
-      }
+      // The app passes its user-data folder. Tests and scripts log under the working folder.
+      const root = userDataPath ?? this.root ?? path.join(process.cwd(), 'data');
+      this.root = root;
       const dir = path.join(root, 'logs');
       fs.mkdirSync(dir, { recursive: true });
       const day = new Date().toISOString().slice(0, 10);

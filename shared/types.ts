@@ -249,6 +249,7 @@ export const IPC = {
   TELEMETRY: 'lyla:telemetry',
   CONFIRM: 'lyla:confirm',
   CONFIRM_RESPONSE: 'lyla:confirm-response',
+  CONFIRM_CLOSED: 'lyla:confirm-closed',
   RUN_COMMAND: 'lyla:run-command',
   SPEAK: 'lyla:speak',
   STOP_SPEAK: 'lyla:stop-speak',

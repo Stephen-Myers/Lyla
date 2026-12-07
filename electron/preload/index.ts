@@ -23,6 +23,7 @@ export interface LylaBridge {
   onState: (cb: (state: AssistantState) => void) => () => void;
   onSnapshot: (cb: (snapshot: AssistantSnapshot) => void) => () => void;
   onConfirm: (cb: (payload: { id: string; message: string }) => void) => () => void;
+  onConfirmClosed: (cb: (id: string) => void) => () => void;
   onSpeak: (cb: (payload: SpeakPayload) => void) => () => void;
   onStopSpeak: (cb: () => void) => () => void;
   getPluginSnapshot: (id: string) => Promise<unknown>;
@@ -69,6 +70,11 @@ const bridge: LylaBridge = {
       cb(payload);
     ipcRenderer.on(IPC.CONFIRM, listener);
     return () => ipcRenderer.removeListener(IPC.CONFIRM, listener);
+  },
+  onConfirmClosed: (cb) => {
+    const listener = (_event: IpcRendererEvent, id: string) => cb(id);
+    ipcRenderer.on(IPC.CONFIRM_CLOSED, listener);
+    return () => ipcRenderer.removeListener(IPC.CONFIRM_CLOSED, listener);
   },
   onSpeak: (cb) => {
     const listener = (_event: IpcRendererEvent, payload: SpeakPayload) => cb(payload);

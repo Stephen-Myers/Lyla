@@ -93,7 +93,7 @@ export function SettingsModal({
               }
             />
             <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
-              OpenAI default: gpt-4o-mini · Anthropic: claude-sonnet-4-20250514 · Ollama: llama3.2
+              OpenAI default: gpt-4o-mini · Anthropic: claude-opus-5-5 · Ollama: llama3.2
             </span>
           </div>
 

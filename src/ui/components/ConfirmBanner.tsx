@@ -9,7 +9,7 @@ export function ConfirmBanner({
 }) {
   return (
     <div className="confirm-banner" role="alertdialog">
-      <div>{message}</div>
+      <div className="confirm-message">{message}</div>
       <div className="actions">
         <button className="icon-btn" type="button" onClick={onDecline}>
           Decline

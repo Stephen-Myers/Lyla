@@ -1,4 +1,6 @@
 import type { LlmConfig } from '../../shared/types';
+import { DEFAULT_MODELS } from '../../config/llmDefaults';
+import { ANTHROPIC_MIN_MAX_TOKENS, anthropicRequestBase, toAnthropicMessages } from './anthropic';
 
 export interface LlmMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
@@ -207,9 +209,7 @@ class AnthropicProvider implements LLMProvider {
 
   async *completeStream(request: LlmCompletionRequest): AsyncGenerator<LlmStreamEvent> {
     const system = request.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
-    const messages = request.messages
-      .filter((m) => m.role === 'user' || m.role === 'assistant')
-      .map((m) => ({ role: m.role, content: m.content }));
+    const messages = toAnthropicMessages(request.messages);
 
     const tools = request.tools?.map((t) => ({
       name: t.name,
@@ -217,19 +217,15 @@ class AnthropicProvider implements LLMProvider {
       input_schema: t.parameters,
     }));
 
+    const base = anthropicRequestBase(this.config.apiKey, this.config.model || DEFAULT_MODELS.anthropic);
     let response: Response;
     try {
       response = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-api-key': this.config.apiKey,
-          'anthropic-version': '2023-06-01',
-        },
+        headers: base.headers,
         body: JSON.stringify({
-          model: this.config.model || 'claude-sonnet-4-20250514',
-          max_tokens: this.config.maxTokens,
-          temperature: this.config.temperature,
+          ...base.body,
+          max_tokens: Math.max(this.config.maxTokens || 0, ANTHROPIC_MIN_MAX_TOKENS),
           system: system || undefined,
           messages,
           stream: true,
@@ -273,10 +269,19 @@ class AnthropicProvider implements LLMProvider {
         try {
           const json = JSON.parse(data) as {
             type?: string;
-            delta?: { type?: string; text?: string; partial_json?: string };
+            delta?: { type?: string; text?: string; partial_json?: string; stop_reason?: string };
             content_block?: { type?: string; id?: string; name?: string; index?: number };
             index?: number;
+            error?: { type?: string; message?: string };
           };
+          if (json.type === 'error') {
+            yield { type: 'error', error: `Anthropic error: ${json.error?.message || json.error?.type || 'stream failed'}` };
+            return;
+          }
+          if (json.type === 'message_delta' && json.delta?.stop_reason === 'refusal') {
+            yield { type: 'error', error: 'Claude declined to answer that request.' };
+            return;
+          }
           if (json.type === 'content_block_delta' && json.delta?.type === 'text_delta' && json.delta.text) {
             yield { type: 'token', token: json.delta.text };
           }

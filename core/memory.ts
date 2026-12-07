@@ -20,15 +20,49 @@ interface MemoryFile {
   entries: MemoryEntry[];
 }
 
-function defaultMemoryPath(): string {
+/** Where memory lives in the app's user-data folder. */
+export function memoryPathIn(userDataDir: string): string {
+  return path.join(userDataDir, 'memory', 'lyla-memory.json');
+}
+
+/**
+ * Used when no path is given (tests, scripts). Builds before this fix also
+ * wrote here by mistake, because the Electron lookup they tried fails in an
+ * ES module.
+ */
+export function fallbackMemoryPath(): string {
+  return path.join(process.cwd(), 'data', 'memory', 'lyla-memory.json');
+}
+
+/**
+ * Copy memories from an old location when the new file does not exist yet.
+ * Returns true when it copied something.
+ */
+export function adoptMemoryFile(from: string, to: string): boolean {
   try {
-    // Lazy require so unit tests can inject a temp path without loading Electron.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { app } = require('electron') as typeof import('electron');
-    return path.join(app.getPath('userData'), 'memory', 'lyla-memory.json');
-  } catch {
-    return path.join(process.cwd(), 'data', 'memory', 'lyla-memory.json');
+    if (fs.existsSync(to) || !fs.existsSync(from)) return false;
+    const parsed = JSON.parse(fs.readFileSync(from, 'utf8')) as Partial<MemoryFile>;
+    if (!Array.isArray(parsed.entries) || !parsed.entries.length) return false;
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.copyFileSync(from, to);
+    logger.info('memory', 'Moved memories to the user-data folder', { count: parsed.entries.length });
+    return true;
+  } catch (error) {
+    logger.warn('memory', 'Could not move memories from the old location', error);
+    return false;
   }
+}
+
+/** Words too common to pick out a memory on their own. */
+const FILLER_WORDS = new Set([
+  'a', 'an', 'the', 'i', 'me', 'my', 'mine', 'you', 'your', 'we', 'our', 'it', 'its', 'this', 'that',
+  'these', 'those', 'to', 'of', 'and', 'or', 'in', 'on', 'at', 'for', 'with', 'about', 'from', 'is',
+  'are', 'was', 'be', 'am', 'do', 'did', 'what', 'all', 'everything', 'anything', 'something',
+  'memory', 'memories', 'stuff', 'thing', 'things', 'related', 'info', 'information',
+]);
+
+function wordsOf(text: string): string[] {
+  return (text.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? []).map((w) => w.replace(/'s$/, '').replace(/'/g, ''));
 }
 
 /**
@@ -41,7 +75,7 @@ export class MemoryStore {
   private sessionId = nanoid(8);
 
   constructor(filePath?: string) {
-    this.filePath = filePath ?? defaultMemoryPath();
+    this.filePath = filePath ?? fallbackMemoryPath();
     this.load();
   }
 
@@ -86,18 +120,32 @@ export class MemoryStore {
     return entry;
   }
 
-  forget(query: string): MemoryEntry[] {
-    const q = query.toLowerCase();
-    const kept: MemoryEntry[] = [];
-    const removed: MemoryEntry[] = [];
-    for (const entry of this.data.entries) {
-      const hay = `${entry.key ?? ''} ${entry.content} ${entry.tags.join(' ')}`.toLowerCase();
-      if (hay.includes(q)) removed.push(entry);
-      else kept.push(entry);
-    }
-    this.data.entries = kept;
+  /**
+   * Memories a forget request points at. Every meaningful word of the query
+   * must appear as a whole word, so "forget a" matches nothing instead of
+   * every memory that contains the letter a.
+   */
+  findForForget(query: string): MemoryEntry[] {
+    const terms = wordsOf(query).filter((w) => !FILLER_WORDS.has(w));
+    if (!terms.length) return [];
+    return this.data.entries.filter((entry) => {
+      const words = new Set(wordsOf(`${entry.key ?? ''} ${entry.content} ${entry.tags.join(' ')}`));
+      return terms.every((term) => words.has(term));
+    });
+  }
+
+  /** Remove exactly these memories. */
+  forgetIds(ids: Iterable<string>): MemoryEntry[] {
+    const doomed = new Set(ids);
+    const removed = this.data.entries.filter((e) => doomed.has(e.id));
+    if (!removed.length) return [];
+    this.data.entries = this.data.entries.filter((e) => !doomed.has(e.id));
     this.save();
     return removed;
+  }
+
+  forget(query: string): MemoryEntry[] {
+    return this.forgetIds(this.findForForget(query).map((e) => e.id));
   }
 
   forgetAll(kind?: MemoryKind): number {

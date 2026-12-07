@@ -15,6 +15,7 @@ import { LylaAssistant } from '../../core/assistant';
 import { loadConfig, saveConfig } from '../../config/store';
 import { mergePlugins } from '../../config/defaults';
 import { logger } from '../../core/logging';
+import { adoptMemoryFile, fallbackMemoryPath, memoryPathIn } from '../../core/memory';
 import { IPC, type LylaConfig, type PluginActionResult, type PluginInfo, type UiMode } from '../../shared/types';
 import { PluginInstallError, PluginStore } from '../../core/plugins/store';
 import { createElectronCaptureProvider } from '../../vision/capture/electron';
@@ -28,6 +29,19 @@ let mainWindow: BrowserWindow | null = null;
 let assistant: LylaAssistant | null = null;
 
 const isDev = !app.isPackaged;
+
+// One LYLA at a time: a second copy would write the same memory and config files.
+const isPrimaryInstance = app.requestSingleInstanceLock();
+if (!isPrimaryInstance) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  });
+}
 let pluginStore: PluginStore | null = null;
 
 /** Plugin UI code is served to the renderer from this scheme, never from arbitrary files. */
@@ -133,6 +147,9 @@ function wireAssistant(instance: LylaAssistant): void {
   });
   instance.on('confirm', (payload) => {
     mainWindow?.webContents.send(IPC.CONFIRM, payload);
+  });
+  instance.on('confirmClosed', (id) => {
+    mainWindow?.webContents.send(IPC.CONFIRM_CLOSED, id);
   });
   instance.on('speak', (payload) => {
     mainWindow?.webContents.send(IPC.SPEAK, payload);
@@ -302,9 +319,13 @@ function registerIpc(): void {
 }
 
 app.whenReady().then(() => {
+  if (!isPrimaryInstance) return;
   const config = loadConfig();
   logger.configure(config.logging);
-  logger.initFileSink();
+  const userData = app.getPath('userData');
+  logger.initFileSink(userData);
+  const memoryPath = memoryPathIn(userData);
+  adoptMemoryFile(fallbackMemoryPath(), memoryPath);
   const captureDir = path.join(app.getPath('userData'), 'vision-captures');
   fs.mkdirSync(captureDir, { recursive: true });
   const screenManager = new ScreenManager({
@@ -315,7 +336,7 @@ app.whenReady().then(() => {
   });
   pluginStore = new PluginStore(path.join(app.getPath('userData'), 'plugins'), isDev ? devPluginDirs() : []);
   registerPluginProtocol(pluginStore);
-  assistant = new LylaAssistant(config, { screenManager, pluginSource: pluginStore, pluginRendererUrl });
+  assistant = new LylaAssistant(config, { screenManager, memoryPath, pluginSource: pluginStore, pluginRendererUrl });
   wireAssistant(assistant);
   assistant.start();
   registerIpc();

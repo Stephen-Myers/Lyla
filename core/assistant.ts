@@ -37,11 +37,23 @@ import { PluginManager } from './plugins/manager';
 import type { PluginSource } from './plugins/store';
 import type { PluginConfigEntry, PluginInfo } from '../shared/types';
 
+/** Most recent chat messages sent to the model each step. */
+const HISTORY_LIMIT = 24;
+
+/**
+ * A screen reading older than this is left out of the system prompt, so LYLA
+ * does not describe a screen that has since changed. The reading itself stays
+ * in the conversation as the capture tool's result.
+ */
+export const VISUAL_CONTEXT_MAX_AGE_MS = 2 * 60_000;
+
 export interface AssistantEvents {
   stream: (chunk: StreamChunk) => void;
   state: (state: AssistantState) => void;
   snapshot: (snapshot: AssistantSnapshot) => void;
   confirm: (payload: { id: string; message: string }) => void;
+  /** A confirmation ended without the user answering (timeout, Stop, or a new message). */
+  confirmClosed: (id: string) => void;
   speak: (payload: SpeakPayload) => void;
   stopSpeak: () => void;
   pluginSnapshot: (payload: { id: string; snapshot: unknown }) => void;
@@ -53,6 +65,8 @@ export interface AssistantEvents {
 
 export interface AssistantOptions {
   screenManager?: ScreenManager;
+  /** Memory file. Without one, memory goes under the working folder (tests and scripts). */
+  memoryPath?: string;
   /** Where installed plugins are found and loaded. Without one, no plugins run. */
   pluginSource?: PluginSource;
   /** URL the renderer imports a plugin's renderer.js from. */
@@ -71,7 +85,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   private state: AssistantState = 'idle';
   private telemetry: SystemTelemetry | null = null;
   private abort: AbortController | null = null;
-  private pendingConfirms = new Map<string, (ok: boolean) => void>();
+  private pendingConfirms = new Map<string, { resolve: (ok: boolean) => void; timer: ReturnType<typeof setTimeout> }>();
   private telemetryTimer: NodeJS.Timeout | null = null;
   private screens: ScreenManager;
   private plugins: PluginHost;
@@ -84,7 +98,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     this.config = config;
     this.llm = createLlmProvider(config.llm);
     this.voice = createVoiceProvider(config.voice);
-    this.memory = new MemoryStore();
+    this.memory = new MemoryStore(options.memoryPath);
     this.permissions = new PermissionGuard(config.permissions);
     this.screens =
       options.screenManager ??
@@ -278,16 +292,18 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   }
 
   resolveConfirm(id: string, accepted: boolean): void {
-    const resolver = this.pendingConfirms.get(id);
-    if (resolver) {
+    const pending = this.pendingConfirms.get(id);
+    if (pending) {
+      clearTimeout(pending.timer);
       this.pendingConfirms.delete(id);
-      resolver(accepted);
+      pending.resolve(accepted);
     }
   }
 
   abortActive(reason = 'Stopped by user'): void {
     this.abort?.abort();
     this.abort = null;
+    this.closePendingConfirms();
     void this.voice.stop();
     this.emit('stopSpeak');
     for (const activity of this.activities) {
@@ -469,7 +485,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     for (let step = 0; step < 4; step++) {
       if (signal.aborted) return;
 
-      const visual = this.screens.getVisualContext();
+      const visual = this.screens.getRecentVisualContext(VISUAL_CONTEXT_MAX_AGE_MS);
       const system = [
         buildSystemPrompt(this.config.personality, this.config.user, personalityCtx),
         '',
@@ -482,11 +498,12 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
         'Default vision is on-demand: capture a screen only when the user asks you to look.',
         'Use get_screens, get_active_window, capture_screen, capture_window, or capture_region for visual questions like "what\'s on my screen", "look at the left monitor", or "explain this".',
         'Pass the user\'s question to the capture tool when they want something on screen explained.',
-        'When a visual context is present, you have looked at the screen. Answer from it. Do not say you cannot see the screen.',
+        'When a latest visual context is present below, you have looked at the screen. Answer from it. Do not say you cannot see the screen.',
+        'Without one, you have not looked recently: capture again before describing what is on screen now.',
         'Do not invent text that was not in that context. Do not claim you researched the web unless a search tool ran.',
         ...this.plugins.promptHints(),
         visual
-          ? `\nLatest visual context (what you last saw):\n${formatVisualContextForPrompt(visual)}`
+          ? `\nLatest visual context (what you saw ${describeAge(visual.ageMs)}):\n${formatVisualContextForPrompt(visual.context)}`
           : '',
       ]
         .filter((line) => line !== '')
@@ -566,14 +583,20 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     }
   }
 
-  /** Build OpenAI-compatible history, dropping orphan tool messages. */
+  /**
+   * Build OpenAI-compatible history. Every tool result must follow the
+   * assistant turn that called it, and every tool call needs its result, so
+   * orphans on either side are dropped (a cut at the history limit or a
+   * stopped reply can leave them).
+   */
   private buildLlmMessages(system: string): LlmMessage[] {
     const history = this.messages
       .filter((m) => m.status !== 'cancelled')
       .filter((m) => m.role === 'user' || m.role === 'assistant' || m.role === 'tool')
-      .filter((m) => !(m.role === 'assistant' && !m.content && !m.toolCalls?.length));
+      .filter((m) => !(m.role === 'assistant' && !m.content && !m.toolCalls?.length))
+      .slice(-HISTORY_LIMIT);
 
-    const sanitized: typeof history = [];
+    const sanitized: ChatMessage[] = [];
     const openToolCallIds = new Set<string>();
 
     for (const message of history) {
@@ -594,9 +617,27 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       sanitized.push(message);
     }
 
+    // Drop tool calls whose results never arrived.
+    const complete: ChatMessage[] = [];
+    for (let i = 0; i < sanitized.length; i++) {
+      const message = sanitized[i];
+      if (message.role !== 'assistant' || !message.toolCalls?.length) {
+        complete.push(message);
+        continue;
+      }
+      const answered = new Set<string>();
+      for (let j = i + 1; j < sanitized.length && sanitized[j].role === 'tool'; j++) {
+        if (sanitized[j].toolCallId) answered.add(sanitized[j].toolCallId!);
+      }
+      const toolCalls = message.toolCalls.filter((call) => answered.has(call.id));
+      if (toolCalls.length === message.toolCalls.length) complete.push(message);
+      else if (toolCalls.length) complete.push({ ...message, toolCalls });
+      else if (message.content) complete.push({ ...message, toolCalls: undefined });
+    }
+
     return [
       { role: 'system', content: system },
-      ...sanitized.slice(-24).map((m) => ({
+      ...complete.map((m) => ({
         role: m.role as LlmMessage['role'],
         content: m.content,
         name: m.toolName,
@@ -693,17 +734,27 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   private askConfirm(message: string): Promise<boolean> {
     const id = nanoid();
     return new Promise((resolve) => {
-      this.pendingConfirms.set(id, resolve);
+      // Unanswered confirmations are declined after a minute.
+      const timer = setTimeout(() => {
+        if (!this.pendingConfirms.has(id)) return;
+        this.pendingConfirms.delete(id);
+        this.emit('confirmClosed', id);
+        resolve(false);
+      }, 60_000);
+      this.pendingConfirms.set(id, { resolve, timer });
       this.setState('warning');
       this.emit('confirm', { id, message });
-      // Auto-timeout deny after 60s
-      setTimeout(() => {
-        if (this.pendingConfirms.has(id)) {
-          this.pendingConfirms.delete(id);
-          resolve(false);
-        }
-      }, 60_000);
     });
+  }
+
+  /** Decline every open confirmation and tell the UI to close it. */
+  private closePendingConfirms(): void {
+    for (const [id, pending] of this.pendingConfirms) {
+      clearTimeout(pending.timer);
+      this.emit('confirmClosed', id);
+      pending.resolve(false);
+    }
+    this.pendingConfirms.clear();
   }
 
   private async pushAssistant(content: string): Promise<void> {
@@ -734,6 +785,14 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       logger.warn('telemetry', 'Failed to collect telemetry', error);
     }
   }
+}
+
+function describeAge(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 10) return 'just now';
+  if (seconds < 60) return `${seconds} seconds ago`;
+  const minutes = Math.round(seconds / 60);
+  return `${minutes} minute${minutes === 1 ? '' : 's'} ago`;
 }
 
 function humanizeTool(name: string): string {

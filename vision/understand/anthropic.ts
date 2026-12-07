@@ -1,4 +1,6 @@
 import type { LlmConfig } from '../../shared/types';
+import { DEFAULT_MODELS } from '../../config/llmDefaults';
+import { ANTHROPIC_MIN_MAX_TOKENS, anthropicRequestBase } from '../../ai/llm/anthropic';
 import { buildVisionUserPrompt, readingFromModelText } from '../context';
 import { linkSignals, readErrorBody } from './http';
 import type { VisionAnalysisRequest, VisionProvider, VisionReadingResult } from './provider';
@@ -9,7 +11,7 @@ export class AnthropicVisionProvider implements VisionProvider {
   private readonly apiKey: string;
 
   constructor(config: LlmConfig) {
-    this.model = config.model || 'claude-sonnet-4-20250514';
+    this.model = config.model || DEFAULT_MODELS.anthropic;
     this.apiKey = config.apiKey;
   }
 
@@ -17,17 +19,13 @@ export class AnthropicVisionProvider implements VisionProvider {
     if (!this.apiKey.trim()) {
       throw new Error('Anthropic vision needs an API key in Settings.');
     }
+    const base = anthropicRequestBase(this.apiKey, this.model);
     const response = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': this.apiKey,
-        'anthropic-version': '2023-06-01',
-      },
+      headers: base.headers,
       body: JSON.stringify({
-        model: this.model,
-        max_tokens: 1200,
-        temperature: 0.2,
+        ...base.body,
+        max_tokens: ANTHROPIC_MIN_MAX_TOKENS,
         messages: [
           {
             role: 'user',

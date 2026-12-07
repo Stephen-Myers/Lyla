@@ -64,6 +64,7 @@ export function App() {
       }),
       api.onState((s) => setState(s)),
       api.onConfirm((payload) => setConfirm(payload)),
+      api.onConfirmClosed((id) => setConfirm((current) => (current?.id === id ? null : current))),
     ];
 
     void (async () => {
