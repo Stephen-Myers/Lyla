@@ -8,6 +8,13 @@ export interface ForegroundWindow {
   bounds: Rect | null;
 }
 
+/** One app in Windows' microphone privacy record. `stop` is 0 while the app is using the mic. */
+export interface MicEntry {
+  app: string;
+  start: number;
+  stop: number;
+}
+
 export interface WindowInspector {
   readonly id: string;
   getForegroundWindow(): Promise<ForegroundWindow | null>;
