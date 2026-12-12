@@ -19,6 +19,8 @@ export function SettingsModal({
   onSave: (partial: Partial<LylaConfig>) => void;
 }) {
   const [draft, setDraft] = useState(config);
+  // Kept as typed so commas and spaces survive while editing.
+  const [allowText, setAllowText] = useState(config.companion.allowFullscreenApps.join(', '));
   const setMemory = (patch: Partial<MemoryConfig>) => setDraft({ ...draft, memory: { ...draft.memory, ...patch } });
 
   function setProvider(provider: LlmProviderId) {
@@ -423,6 +425,42 @@ export function SettingsModal({
             </label>
           </div>
 
+          <h2 style={{ marginTop: '0.5rem' }}>Companion</h2>
+
+          <div className="field">
+            <label>
+              <input
+                type="checkbox"
+                checked={draft.companion.overlay}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    companion: { ...draft.companion, overlay: e.target.checked },
+                  })
+                }
+              />{' '}
+              Show the overlay (drag her to any monitor)
+            </label>
+          </div>
+
+          <div className="field">
+            <label>Apps that can be fullscreen without hiding LYLA</label>
+            <input
+              value={allowText}
+              onChange={(e) => {
+                setAllowText(e.target.value);
+                setDraft({
+                  ...draft,
+                  companion: {
+                    ...draft.companion,
+                    allowFullscreenApps: e.target.value.split(',').map((app) => app.trim()).filter(Boolean),
+                  },
+                });
+              }}
+              placeholder="e.g. retroarch, Dolphin (names from Task Manager's Details tab)"
+            />
+          </div>
+
           <h2 style={{ marginTop: '0.5rem' }}>Memory</h2>
 
           <div className="field">
@@ -513,6 +551,11 @@ export function SettingsModal({
                 voice: draft.voice,
                 vision: draft.vision,
                 memory: draft.memory,
+                // Position left out: the main process keeps the latest one from dragging.
+                companion: {
+                  overlay: draft.companion.overlay,
+                  allowFullscreenApps: draft.companion.allowFullscreenApps,
+                } as LylaConfig['companion'],
                 plugins: draft.plugins,
               })
             }
