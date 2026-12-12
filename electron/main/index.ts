@@ -231,33 +231,40 @@ function retentionRules(userData: string, captureDir: string, keepCaptures: bool
   ];
 }
 
+/** Merge a settings change into the saved config and hand it to the assistant. */
+function applyConfig(partial: Partial<LylaConfig>): LylaConfig {
+  const current = assistant?.getConfig() ?? loadConfig();
+  const next = saveConfig({
+    ...current,
+    ...partial,
+    personality: { ...current.personality, ...partial.personality },
+    voice: { ...current.voice, ...partial.voice },
+    permissions: { ...current.permissions, ...partial.permissions },
+    user: { ...current.user, ...partial.user },
+    llm: { ...current.llm, ...partial.llm },
+    logging: { ...current.logging, ...partial.logging },
+    vision: { ...current.vision, ...partial.vision },
+    memory: { ...current.memory, ...partial.memory },
+    companion: { ...current.companion, ...partial.companion },
+    // Only settings change here; turning a plugin on or off goes through SET_PLUGIN_ENABLED.
+    plugins: mergePlugins(
+      Object.fromEntries(
+        Object.entries({ ...current.plugins, ...partial.plugins }).map(([id, entry]) => [
+          id,
+          { enabled: current.plugins[id]?.enabled ?? false, settings: entry?.settings ?? {} },
+        ]),
+      ),
+    ),
+  });
+  assistant?.setConfig(next);
+  return next;
+}
+
 function registerIpc(): void {
   ipcMain.handle(IPC.GET_CONFIG, () => assistant?.getConfig() ?? loadConfig());
 
   ipcMain.handle(IPC.SET_CONFIG, (_event, partial: Partial<LylaConfig>) => {
-    const current = assistant?.getConfig() ?? loadConfig();
-    const next = saveConfig({
-      ...current,
-      ...partial,
-      personality: { ...current.personality, ...partial.personality },
-      voice: { ...current.voice, ...partial.voice },
-      permissions: { ...current.permissions, ...partial.permissions },
-      user: { ...current.user, ...partial.user },
-      llm: { ...current.llm, ...partial.llm },
-      logging: { ...current.logging, ...partial.logging },
-      vision: { ...current.vision, ...partial.vision },
-      memory: { ...current.memory, ...partial.memory },
-      // Only settings change here; turning a plugin on or off goes through SET_PLUGIN_ENABLED.
-      plugins: mergePlugins(
-        Object.fromEntries(
-          Object.entries({ ...current.plugins, ...partial.plugins }).map(([id, entry]) => [
-            id,
-            { enabled: current.plugins[id]?.enabled ?? false, settings: entry?.settings ?? {} },
-          ]),
-        ),
-      ),
-    });
-    assistant?.setConfig(next);
+    const next = applyConfig(partial);
     // Turning off "Save screenshots" removes the ones already saved.
     janitor?.sweep();
     return next;

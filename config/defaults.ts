@@ -85,6 +85,11 @@ export const DEFAULT_CONFIG: LylaConfig = {
     ollamaUrl: 'http://127.0.0.1:11434',
     backgroundModel: '',
   },
+  companion: {
+    overlay: true,
+    allowFullscreenApps: [],
+    overlayPosition: null,
+  },
   plugins: {},
 };
 
@@ -122,6 +127,11 @@ export function mergeConfig(partial: Partial<LylaConfig> | undefined): LylaConfi
         partial.vision?.excludedDisplayIds ?? DEFAULT_CONFIG.vision.excludedDisplayIds,
     },
     memory: { ...DEFAULT_CONFIG.memory, ...partial.memory },
+    companion: {
+      ...DEFAULT_CONFIG.companion,
+      ...partial.companion,
+      allowFullscreenApps: partial.companion?.allowFullscreenApps ?? DEFAULT_CONFIG.companion.allowFullscreenApps,
+    },
     plugins: mergePlugins(partial.plugins),
   };
   merged.llm.model = resolveModelForProvider(merged.llm.provider, merged.llm.model);

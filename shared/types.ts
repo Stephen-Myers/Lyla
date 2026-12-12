@@ -167,6 +167,15 @@ export interface MemoryConfig {
   backgroundModel: string;
 }
 
+/** The always-on-top overlay and when LYLA keeps quiet. */
+export interface CompanionConfig {
+  overlay: boolean;
+  /** Process names that may be fullscreen without making LYLA quiet, e.g. an emulator. */
+  allowFullscreenApps: string[];
+  /** Top-left of the overlay window in screen coordinates; null puts it bottom-right of the main display. */
+  overlayPosition: { x: number; y: number } | null;
+}
+
 export type FactKind = 'fact' | 'preference' | 'person' | 'goal' | 'event' | 'note';
 export type FactStatus = 'active' | 'pending' | 'archived' | 'superseded';
 /** Always-in-prompt notes, edited in the Brain panel. */
@@ -237,6 +246,7 @@ export interface LylaConfig {
   logging: LoggingConfig;
   vision: VisionConfig;
   memory: MemoryConfig;
+  companion: CompanionConfig;
   /** Keyed by plugin id. */
   plugins: Record<string, PluginConfigEntry>;
 }
@@ -359,6 +369,10 @@ export const IPC = {
   UNINSTALL_PLUGIN: 'lyla:uninstall-plugin',
   SET_PLUGIN_ENABLED: 'lyla:set-plugin-enabled',
   PLUGINS_CHANGED: 'lyla:plugins-changed',
+  OVERLAY_INTERACTIVE: 'lyla:overlay-interactive',
+  OVERLAY_DRAG: 'lyla:overlay-drag',
+  OVERLAY_DRAG_END: 'lyla:overlay-drag-end',
+  SHOW_MAIN: 'lyla:show-main',
 } as const;
 
 /** Result of a UI-initiated plugin action. */

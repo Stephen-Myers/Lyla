@@ -1,4 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DEFAULT_CONFIG, mergeConfig } from '../config/defaults';
+import { LylaAssistant } from '../core/assistant';
 import {
   isFullscreen,
   micInUse,
@@ -116,5 +121,51 @@ describe('helper script', () => {
     const { SERVER_SCRIPT } = await import('../vision/window/windows');
     expect(SERVER_SCRIPT).toContain('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager');
     expect(SERVER_SCRIPT).toContain('$base\\NonPackaged');
+  });
+});
+
+describe('companion settings', () => {
+  it('has defaults', () => {
+    expect(mergeConfig({}).companion).toEqual({ overlay: true, allowFullscreenApps: [], overlayPosition: null });
+  });
+
+  it('keeps a saved allow list and fills the rest', () => {
+    const merged = mergeConfig({ companion: { allowFullscreenApps: ['x'] } as never });
+    expect(merged.companion.allowFullscreenApps).toEqual(['x']);
+    expect(merged.companion.overlay).toBe(true);
+  });
+});
+
+describe('silencing speech', () => {
+  function voicedAssistant() {
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.voice = { ...config.voice, enabled: true, ttsProvider: 'elevenlabs', apiKey: 'k', voiceId: 'v' };
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lyla-companion-'));
+    const assistant = new LylaAssistant(config, { memoryPath: path.join(dir, 'mem.json') });
+    const synthesize = vi.fn(async () => ({ bytes: new Uint8Array([1, 2, 3]), mimeType: 'audio/mpeg' }));
+    (assistant as unknown as { voice: { synthesize: typeof synthesize } }).voice = { synthesize };
+    return { assistant, synthesize };
+  }
+
+  it('says nothing aloud while silenced, but the message still lands in the chat', async () => {
+    const { assistant, synthesize } = voicedAssistant();
+    assistant.setSilenced(true);
+    assistant.announce({ pluginId: 'test', importance: 'info', text: 'Level up!', speak: true });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(synthesize).not.toHaveBeenCalled();
+    expect(assistant.getSnapshot().messages.at(-1)?.content).toBe('Level up!');
+
+    assistant.setSilenced(false);
+    assistant.announce({ pluginId: 'test', importance: 'info', text: 'Boss fight!', speak: true });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(synthesize).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops audio that is already playing', () => {
+    const { assistant } = voicedAssistant();
+    const stopped = vi.fn();
+    assistant.on('stopSpeak', stopped);
+    assistant.setSilenced(true);
+    expect(stopped).toHaveBeenCalledTimes(1);
   });
 });

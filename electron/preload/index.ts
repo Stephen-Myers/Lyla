@@ -43,6 +43,11 @@ export interface LylaBridge {
   memory: <T = unknown>(request: BrainRequest) => Promise<T>;
   onBrain: (cb: (snapshot: BrainSnapshot) => void) => () => void;
   clearStorage: (id: string) => Promise<StorageUsage[]>;
+  /** Overlay only: let clicks through (false) or catch them (true). */
+  overlayInteractive: (on: boolean) => void;
+  overlayDrag: (dx: number, dy: number) => void;
+  overlayDragEnd: () => void;
+  showMain: () => void;
 }
 
 export interface PluginInstallResult {
@@ -120,6 +125,10 @@ const bridge: LylaBridge = {
     return () => ipcRenderer.removeListener(IPC.BRAIN, listener);
   },
   clearStorage: (id) => ipcRenderer.invoke(IPC.CLEAR_STORAGE, id),
+  overlayInteractive: (on) => ipcRenderer.send(IPC.OVERLAY_INTERACTIVE, on),
+  overlayDrag: (dx, dy) => ipcRenderer.send(IPC.OVERLAY_DRAG, dx, dy),
+  overlayDragEnd: () => ipcRenderer.send(IPC.OVERLAY_DRAG_END),
+  showMain: () => ipcRenderer.send(IPC.SHOW_MAIN),
   onPluginsChanged: (cb) => {
     const listener = (_event: IpcRendererEvent, plugins: PluginInfo[]) => cb(plugins);
     ipcRenderer.on(IPC.PLUGINS_CHANGED, listener);

@@ -127,6 +127,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   private pendingConfirms = new Map<string, { resolve: (ok: boolean) => void; timer: ReturnType<typeof setTimeout> }>();
   private telemetryTimer: NodeJS.Timeout | null = null;
   private telemetryActive = true;
+  private silenced = false;
   private snapshotTimer: ReturnType<typeof setTimeout> | null = null;
   private lastSnapshotAt = 0;
   private screens: ScreenManager;
@@ -294,6 +295,19 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     this.plugins.start();
     void this.pluginManager.sync();
     this.startTelemetry();
+  }
+
+  /** While silenced (muted, or quiet for a call or fullscreen app) nothing is spoken aloud. */
+  setSilenced(silenced: boolean): void {
+    if (silenced === this.silenced) return;
+    this.silenced = silenced;
+    if (silenced) this.emit('stopSpeak');
+  }
+
+  /** Pause screen sampling while the PC is locked or asleep. */
+  setVisionSuspended(suspended: boolean): void {
+    if (suspended) this.screens.stop();
+    else this.screens.start();
   }
 
   /** Telemetry only refreshes while someone can see it. */
@@ -527,7 +541,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   }
 
   private async speak(raw: string, signal?: AbortSignal): Promise<void> {
-    if (!this.config.voice.enabled || this.config.voice.ttsProvider === 'none') {
+    if (this.silenced || !this.config.voice.enabled || this.config.voice.ttsProvider === 'none') {
       this.setState('idle');
       return;
     }
