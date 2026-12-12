@@ -40,7 +40,8 @@ export function createVoiceProvider(config: VoiceConfig): VoiceProvider {
 
 export class ElevenLabsVoiceProvider implements VoiceProvider {
   readonly id = 'elevenlabs';
-  private abort: AbortController | null = null;
+  /** Requests in flight. A new one doesn't cancel the others: sentences are made one after another. */
+  private inFlight = new Set<AbortController>();
 
   constructor(private config: VoiceConfig) {}
 
@@ -54,13 +55,18 @@ export class ElevenLabsVoiceProvider implements VoiceProvider {
       throw new Error('ElevenLabs voice ID is missing. Paste it in Settings → Voice.');
     }
 
-    await this.stop();
     const abort = new AbortController();
-    this.abort = abort;
-    if (request.signal) {
-      request.signal.addEventListener('abort', () => abort.abort(), { once: true });
+    if (request.signal?.aborted) abort.abort();
+    request.signal?.addEventListener('abort', () => abort.abort(), { once: true });
+    this.inFlight.add(abort);
+    try {
+      return await this.request(request.text, voiceId, apiKey, abort.signal);
+    } finally {
+      this.inFlight.delete(abort);
     }
+  }
 
+  private async request(text: string, voiceId: string, apiKey: string, signal: AbortSignal): Promise<SynthesizedAudio> {
     const modelId = this.config.modelId || 'eleven_multilingual_v2';
     const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`;
 
@@ -72,7 +78,7 @@ export class ElevenLabsVoiceProvider implements VoiceProvider {
         Accept: 'audio/mpeg',
       },
       body: JSON.stringify({
-        text: request.text,
+        text,
         model_id: modelId,
         voice_settings: {
           stability: 0.45,
@@ -81,7 +87,7 @@ export class ElevenLabsVoiceProvider implements VoiceProvider {
           use_speaker_boost: true,
         },
       }),
-      signal: abort.signal,
+      signal,
     });
 
     if (!response.ok) {
@@ -94,8 +100,8 @@ export class ElevenLabsVoiceProvider implements VoiceProvider {
   }
 
   async stop(): Promise<void> {
-    this.abort?.abort();
-    this.abort = null;
+    for (const abort of this.inFlight) abort.abort();
+    this.inFlight.clear();
   }
 }
 

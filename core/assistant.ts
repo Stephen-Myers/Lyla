@@ -21,9 +21,9 @@ import { createVisionProvider } from '../vision/understand/provider';
 import { formatVisualContextForPrompt } from '../vision/context';
 import {
   createVoiceProvider,
-  textForSpeech,
   type VoiceProvider,
 } from '../ai/speech/providers';
+import { SentenceSplitter, splitForSpeech } from '../ai/speech/sentences';
 import { buildSystemPrompt, describePersonality, detectSeriousIntent } from './personality';
 import { MemoryStore, formatFacts } from './memory';
 import { MemoryLearner } from './consolidation';
@@ -128,6 +128,14 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   private telemetryTimer: NodeJS.Timeout | null = null;
   private telemetryActive = true;
   private silenced = false;
+  /** Sentences waiting for text-to-speech, made one at a time ahead of playback. */
+  private ttsQueue: string[] = [];
+  private ttsBusy = false;
+  private ttsAbort = new AbortController();
+  /** The renderer still has clips to play. */
+  private audioPlaying = false;
+  /** Cuts the reply being written into sentences for speech. */
+  private splitter: SentenceSplitter | null = null;
   private snapshotTimer: ReturnType<typeof setTimeout> | null = null;
   private lastSnapshotAt = 0;
   private screens: ScreenManager;
@@ -280,7 +288,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     });
     this.emitSnapshot();
     if (notification.speak && !this.abort && this.state === 'idle') {
-      void this.speak(notification.text);
+      this.enqueueSpeech(splitForSpeech(notification.text));
     }
   }
 
@@ -301,7 +309,10 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   setSilenced(silenced: boolean): void {
     if (silenced === this.silenced) return;
     this.silenced = silenced;
-    if (silenced) this.emit('stopSpeak');
+    if (silenced) {
+      this.stopSpeech();
+      this.settleIdle();
+    }
   }
 
   /** Pause screen sampling while the PC is locked or asleep. */
@@ -409,8 +420,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     this.abort?.abort();
     this.abort = null;
     this.closePendingConfirms();
-    void this.voice.stop();
-    this.emit('stopSpeak');
+    this.stopSpeech();
     for (const activity of this.activities) {
       if (activity.status === 'running') {
         activity.status = 'cancelled';
@@ -479,6 +489,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     this.setState('thinking');
     this.emit('stream', { type: 'state', state: 'thinking', messageId: assistantId });
 
+    this.splitter = new SentenceSplitter();
     try {
       await this.runAgentLoop(assistantMessage, abort.signal);
       if (abort.signal.aborted) {
@@ -492,14 +503,6 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
           if (message.role === 'assistant' && message.status === 'streaming') {
             message.status = 'complete';
           }
-        }
-        const spoken = [...this.messages]
-          .reverse()
-          .find((m) => m.role === 'assistant' && m.content.trim() && m.status === 'complete');
-        if (spoken) {
-          await this.speak(spoken.content, abort.signal);
-        } else {
-          this.setState('idle');
         }
       }
     } catch (error) {
@@ -532,6 +535,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       this.emit('stream', { type: 'done', messageId: doneId });
       this.emitSnapshot();
       if (this.abort === abort) this.abort = null;
+      this.settleIdle();
       if (!this.abort && this.pendingAnnouncements.length) {
         const queued = this.pendingAnnouncements.splice(0);
         // Already-spoken reply takes priority; queued updates go to the chat only.
@@ -540,50 +544,72 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     }
   }
 
-  private async speak(raw: string, signal?: AbortSignal): Promise<void> {
-    if (this.silenced || !this.config.voice.enabled || this.config.voice.ttsProvider === 'none') {
-      this.setState('idle');
-      return;
-    }
-    const text = textForSpeech(raw);
-    if (!text || signal?.aborted) {
-      this.setState('idle');
-      return;
-    }
+  private canSpeak(): boolean {
+    return !this.silenced && this.config.voice.enabled && this.config.voice.ttsProvider !== 'none';
+  }
 
-    try {
-      this.setState('speaking');
-      const audio = await this.voice.synthesize({
-        text,
-        voiceId: this.config.voice.voiceId,
-        speed: this.config.personality.speakingSpeed,
-        signal,
-      });
-      if (signal?.aborted || !audio.bytes.length) {
-        this.setState('idle');
-        return;
+  private enqueueSpeech(pieces: string[]): void {
+    if (!pieces.length || !this.canSpeak()) return;
+    this.ttsQueue.push(...pieces);
+    void this.pumpSpeech();
+  }
+
+  /** One text-to-speech request at a time; each clip joins the renderer's playback queue. */
+  private async pumpSpeech(): Promise<void> {
+    if (this.ttsBusy) return;
+    this.ttsBusy = true;
+    let text: string | undefined;
+    while ((text = this.ttsQueue.shift()) !== undefined) {
+      const signal = this.ttsAbort.signal;
+      try {
+        const audio = await this.voice.synthesize({
+          text,
+          voiceId: this.config.voice.voiceId,
+          speed: this.config.personality.speakingSpeed,
+          signal,
+        });
+        if (signal.aborted || !audio.bytes.length) continue;
+        this.audioPlaying = true;
+        this.setState('speaking');
+        this.emit('speak', { mimeType: audio.mimeType, base64: Buffer.from(audio.bytes).toString('base64'), text });
+      } catch (error) {
+        if (signal.aborted) continue;
+        this.ttsQueue = [];
+        logger.error('voice', 'TTS failed', error);
+        this.notice(`I couldn't speak that aloud: ${error instanceof Error ? error.message : String(error)}`);
       }
-      const base64 = Buffer.from(audio.bytes).toString('base64');
-      this.emit('speak', { mimeType: audio.mimeType, base64, text });
-      // Renderer owns playback duration; return to idle once audio is handed off.
-      this.setState('idle');
-    } catch (error) {
-      if (signal?.aborted) {
-        this.setState('idle');
-        return;
-      }
-      const msg = error instanceof Error ? error.message : String(error);
-      logger.error('voice', 'TTS failed', error);
-      this.messages.push({
-        id: nanoid(),
-        role: 'assistant',
-        content: `I couldn't speak that aloud: ${msg}`,
-        timestamp: Date.now(),
-        status: 'complete',
-      });
-      this.setState('idle');
-      this.emitSnapshot();
     }
+    this.ttsBusy = false;
+    this.settleIdle();
+  }
+
+  /** Drop queued speech, cancel the request in flight, and silence the renderer. */
+  private stopSpeech(): void {
+    this.ttsQueue = [];
+    this.ttsAbort.abort();
+    this.ttsAbort = new AbortController();
+    this.audioPlaying = false;
+    this.emit('stopSpeak');
+  }
+
+  /** The renderer finished every clip it was given. */
+  playbackIdle(): void {
+    this.audioPlaying = false;
+    this.settleIdle();
+  }
+
+  /** Back to idle once nothing is being written, made or played. An error or listening state stays. */
+  private settleIdle(): void {
+    if (this.abort || this.ttsBusy || this.ttsQueue.length || this.audioPlaying) return;
+    if (this.state === 'listening' || this.state === 'error') return;
+    this.setState('idle');
+  }
+
+  /** A short note in the chat that is never saved to memory. */
+  private notice(content: string): void {
+    this.messages.push({ id: nanoid(), role: 'assistant', content, timestamp: Date.now(), status: 'complete' });
+    this.settleIdle();
+    this.emitSnapshot();
   }
 
   private async runAgentLoop(assistantMessage: ChatMessage, signal: AbortSignal): Promise<void> {
@@ -642,6 +668,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
         if (event.type === 'token' && event.token) {
           this.setState('speaking');
           stepContent += event.token;
+          if (this.splitter) this.enqueueSpeech(this.splitter.push(event.token));
           currentAssistant.content = stepContent;
           this.emit('stream', {
             type: 'token',
@@ -655,6 +682,8 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
           throw new Error(event.error || 'Unknown LLM error');
         }
       }
+      // The rest of this step is spoken too, such as "Let me look." before a tool call.
+      if (this.splitter) this.enqueueSpeech(this.splitter.flush());
 
       if (!pendingToolCalls.length) {
         currentAssistant.content = stepContent || currentAssistant.content || "I'm here. Tell me what you need.";

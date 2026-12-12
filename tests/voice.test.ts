@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { DEFAULT_CONFIG, mergeConfig } from '../config/defaults';
+import { LylaAssistant } from '../core/assistant';
+import type { LLMProvider } from '../ai/llm/provider';
+import { ElevenLabsVoiceProvider } from '../ai/speech/providers';
 import {
   checkClip,
   MAX_CLIP_BYTES,
@@ -134,5 +140,117 @@ describe('sentence splitter', () => {
       feed(['Here is the code you asked for. ', '```ts\nconst a = 1.\n', 'b();\n```', '\nThat should do it for now.']),
     ).toEqual(['Here is the code you asked for.', 'That should do it for now.']);
     expect(feed(['This part is spoken aloud. ', '```\nunfinished. code'])).toEqual(['This part is spoken aloud.']);
+  });
+});
+
+/** An assistant that speaks through a fake ElevenLabs and replies with the given tokens. */
+function voiced(tokens: string[]) {
+  const config = structuredClone(DEFAULT_CONFIG);
+  config.voice = { ...config.voice, enabled: true, ttsProvider: 'elevenlabs', apiKey: 'k', voiceId: 'v' };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lyla-voice-'));
+  const assistant = new LylaAssistant(config, { memoryPath: path.join(dir, 'mem.json') });
+  const synthesize = vi.fn(async (_req: { text: string }) => ({ bytes: new Uint8Array([1, 2, 3]), mimeType: 'audio/mpeg' }));
+  (assistant as unknown as { voice: { synthesize: typeof synthesize } }).voice = { synthesize };
+  const llm: LLMProvider = {
+    id: 'fake',
+    async *completeStream() {
+      for (const token of tokens) yield { type: 'token', token };
+      yield { type: 'done' };
+    },
+  };
+  (assistant as unknown as { llm: LLMProvider }).llm = llm;
+  return { assistant, synthesize };
+}
+
+/** synthesize() waits until release() is called. */
+function gated(synthesize: ReturnType<typeof voiced>['synthesize']) {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  synthesize.mockImplementation(async () => {
+    await gate;
+    return { bytes: new Uint8Array([1]), mimeType: 'audio/mpeg' };
+  });
+  return () => release();
+}
+
+describe('sentence-by-sentence speech', () => {
+  it('speaks each sentence as the reply streams, in order', async () => {
+    const { assistant, synthesize } = voiced(['The first sentence is here. ', 'The second one follows now. ', 'And a third.']);
+    const spoken: string[] = [];
+    assistant.on('speak', (p) => spoken.push(p.text));
+    await assistant.chat('go');
+    await vi.waitFor(() =>
+      expect(spoken).toEqual(['The first sentence is here.', 'The second one follows now.', 'And a third.']),
+    );
+    expect(synthesize).toHaveBeenCalledTimes(3);
+  });
+
+  it('stays speaking until the renderer reports playback done', async () => {
+    const { assistant } = voiced(['Just one sentence for you.']);
+    await assistant.chat('go');
+    await vi.waitFor(() => expect(assistant.getSnapshot().state).toBe('speaking'));
+    assistant.playbackIdle();
+    expect(assistant.getSnapshot().state).toBe('idle');
+  });
+
+  it('plays nothing more after Stop, and Stop leaves her idle', async () => {
+    const { assistant, synthesize } = voiced(['The first sentence is here. ', 'The second one follows now.']);
+    const release = gated(synthesize);
+    const spoken = vi.fn();
+    assistant.on('speak', spoken);
+    await assistant.chat('go');
+    assistant.abortActive();
+    release();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(spoken).not.toHaveBeenCalled();
+    expect(assistant.getSnapshot().state).toBe('idle');
+  });
+
+  it('drops queued sentences when muted mid-reply', async () => {
+    const { assistant, synthesize } = voiced(['The first sentence is here. ', 'The second one follows now.']);
+    const release = gated(synthesize);
+    const spoken = vi.fn();
+    assistant.on('speak', spoken);
+    await assistant.chat('go');
+    assistant.setSilenced(true);
+    release();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(spoken).not.toHaveBeenCalled();
+    expect(synthesize).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets announcements speak again after Stop even if playback never reported done', async () => {
+    const { assistant, synthesize } = voiced(['Just one sentence for you.']);
+    await assistant.chat('go');
+    await vi.waitFor(() => expect(assistant.getSnapshot().state).toBe('speaking'));
+    assistant.abortActive();
+    assistant.announce({ pluginId: 't', importance: 'info', text: 'Boss fight incoming!', speak: true });
+    await vi.waitFor(() =>
+      expect(synthesize).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'Boss fight incoming!' })),
+    );
+  });
+});
+
+describe('ElevenLabs requests', () => {
+  it('a new request does not cancel the one in flight, and stop() aborts both', async () => {
+    const signals: AbortSignal[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url: string, init: RequestInit) => {
+        signals.push(init.signal!);
+        return new Promise(() => {});
+      }),
+    );
+    try {
+      const voice = new ElevenLabsVoiceProvider({ ...DEFAULT_CONFIG.voice, apiKey: 'k', voiceId: 'v' });
+      void voice.synthesize({ text: 'a' }).catch(() => {});
+      void voice.synthesize({ text: 'b' }).catch(() => {});
+      await new Promise((r) => setTimeout(r, 0));
+      expect(signals.map((s) => s.aborted)).toEqual([false, false]);
+      await voice.stop();
+      expect(signals.map((s) => s.aborted)).toEqual([true, true]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
