@@ -379,3 +379,61 @@ describe('push-to-talk', () => {
     expect(deps.fallback).not.toHaveBeenCalled();
   });
 });
+
+describe('review fixes', () => {
+  const clip = { bytes: new Uint8Array(10), mimeType: 'audio/webm', durationMs: 1500 };
+
+  it('a failing voice leaves one note, never between a tool call and its result', async () => {
+    const { assistant, synthesize } = voiced([]);
+    synthesize.mockRejectedValue(new Error('quota exceeded'));
+    // Not the mock brain, which ends the turn right after a tool call.
+    assistant.getConfig().llm.provider = 'openai';
+    (assistant as unknown as { llm: LLMProvider }).llm = {
+      id: 'fake',
+      async *completeStream(request) {
+        if (request.messages.at(-1)?.role === 'tool') {
+          yield { type: 'token', token: 'It is around noon right now. ' };
+          yield { type: 'token', token: 'Anything else you need today?' };
+        } else {
+          yield { type: 'token', token: 'Let me check the clock for you. ' };
+          yield { type: 'tool_call', toolCall: { id: 'c1', name: 'get_current_time', arguments: '{}' } };
+        }
+        yield { type: 'done' };
+      },
+    };
+    await assistant.chat('what time is it');
+    await new Promise((r) => setTimeout(r, 20));
+    const messages = assistant.getSnapshot().messages;
+    expect(messages.filter((m) => m.content.startsWith("I couldn't speak that aloud"))).toHaveLength(1);
+    const call = messages.findIndex((m) => m.toolCalls?.length);
+    expect(messages[call + 1]?.role).toBe('tool');
+  });
+
+  it('Stop cancels a transcription in progress', async () => {
+    let finish!: (text: string) => void;
+    const { assistant } = hearing(vi.fn(() => new Promise<string>((r) => (finish = r))));
+    const pending = assistant.hear(clip);
+    assistant.abortActive();
+    finish('late words');
+    await pending;
+    expect(assistant.getSnapshot().messages.some((m) => m.content === 'late words')).toBe(false);
+    expect(assistant.getSnapshot().state).toBe('idle');
+  });
+
+  it('push-to-talk resets without sending when the recording ended on its own', () => {
+    vi.useFakeTimers();
+    try {
+      const deps = { canListen: () => true, fallback: vi.fn(), start: vi.fn(), finish: vi.fn(), armEscape: vi.fn() };
+      const ptt = createPushToTalk(deps);
+      ptt.press();
+      ptt.reset();
+      expect(deps.armEscape).toHaveBeenLastCalledWith(false);
+      vi.advanceTimersByTime(MAX_LISTEN_MS);
+      expect(deps.finish).not.toHaveBeenCalled();
+      ptt.press();
+      expect(deps.start).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

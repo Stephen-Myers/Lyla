@@ -50,13 +50,25 @@ export function useMicrophone() {
             if (rec.ended === 'stop') void api.voiceClip({ bytes: new Uint8Array(0), mimeType: 'audio/webm', durationMs: 0 });
             return;
           }
-          const recorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' });
+          let recorder: MediaRecorder;
+          try {
+            recorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' });
+          } catch (error) {
+            closeMic(stream);
+            throw error;
+          }
           rec.recorder = recorder;
           recorder.ondataavailable = (event) => {
             if (event.data.size) rec.chunks.push(event.data);
           };
           recorder.onstop = async () => {
             closeMic(stream);
+            if (rec.ended === null) {
+              // Stopped on its own, e.g. the headset was unplugged.
+              if (current === rec) current = null;
+              void api.voiceClip({ error: 'the microphone stopped' });
+              return;
+            }
             if (rec.ended !== 'stop') return;
             const mimeType = recorder.mimeType || 'audio/webm';
             const blob = new Blob(rec.chunks, { type: mimeType });

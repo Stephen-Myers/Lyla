@@ -138,6 +138,10 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   private ttsAbort = new AbortController();
   /** The renderer still has clips to play. */
   private audioPlaying = false;
+  /** Text-to-speech failed during this reply: say so once, then stay quiet until the next one. */
+  private ttsFailed = false;
+  /** Notes held until the reply finishes, so none lands between a tool call and its result. */
+  private pendingNotices: string[] = [];
   /** Cuts the reply being written into sentences for speech. */
   private splitter: SentenceSplitter | null = null;
   private snapshotTimer: ReturnType<typeof setTimeout> | null = null;
@@ -427,6 +431,9 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     this.abort = null;
     this.closePendingConfirms();
     this.stopSpeech();
+    // A clip still being transcribed is dropped, never sent late.
+    this.hearing?.abort();
+    this.hearing = null;
     for (const activity of this.activities) {
       if (activity.status === 'running') {
         activity.status = 'cancelled';
@@ -541,6 +548,8 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       this.emit('stream', { type: 'done', messageId: doneId });
       this.emitSnapshot();
       if (this.abort === abort) this.abort = null;
+      // Added after the reply was saved above, so these notes never reach memory.
+      if (!this.abort) for (const note of this.pendingNotices.splice(0)) this.notice(note);
       this.settleIdle();
       if (!this.abort && this.pendingAnnouncements.length) {
         const queued = this.pendingAnnouncements.splice(0);
@@ -555,7 +564,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   }
 
   private enqueueSpeech(pieces: string[]): void {
-    if (!pieces.length || !this.canSpeak()) return;
+    if (!pieces.length || this.ttsFailed || !this.canSpeak()) return;
     this.ttsQueue.push(...pieces);
     void this.pumpSpeech();
   }
@@ -581,6 +590,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       } catch (error) {
         if (signal.aborted) continue;
         this.ttsQueue = [];
+        this.ttsFailed = true;
         logger.error('voice', 'TTS failed', error);
         this.notice(`I couldn't speak that aloud: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -595,6 +605,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     this.ttsAbort.abort();
     this.ttsAbort = new AbortController();
     this.audioPlaying = false;
+    this.ttsFailed = false;
     this.emit('stopSpeak');
   }
 
@@ -611,8 +622,6 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
 
   /** The mic opened. Whatever she was saying, writing or about to send is dropped (barge-in). */
   startListening(): void {
-    this.hearing?.abort();
-    this.hearing = null;
     this.abortActive('Interrupted');
     this.setState('listening');
   }
@@ -662,6 +671,10 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
 
   /** A short note in the chat that is never saved to memory. */
   private notice(content: string): void {
+    if (this.abort) {
+      this.pendingNotices.push(content);
+      return;
+    }
     this.messages.push({ id: nanoid(), role: 'assistant', content, timestamp: Date.now(), status: 'complete' });
     this.settleIdle();
     this.emitSnapshot();

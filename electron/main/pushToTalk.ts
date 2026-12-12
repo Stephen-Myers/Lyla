@@ -38,6 +38,13 @@ export function createPushToTalk(deps: PushToTalkDeps) {
     escape(): void {
       finish('cancel');
     },
+    /** The recording ended on its own (mic error, headset unplugged): forget it, send nothing. */
+    reset(): void {
+      if (!timer) return;
+      clearTimeout(timer);
+      timer = null;
+      deps.armEscape(false);
+    },
     dispose(): void {
       if (timer) clearTimeout(timer);
       timer = null;

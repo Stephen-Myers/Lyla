@@ -441,7 +441,11 @@ function registerIpc(): void {
     };
   });
 
-  ipcMain.handle(IPC.VOICE_CLIP, (_event, clip: unknown) => assistant?.hear(clip));
+  ipcMain.handle(IPC.VOICE_CLIP, (_event, clip: unknown) => {
+    // A clip can also come unasked (the mic failed or was unplugged): stop waiting for one.
+    pushToTalk?.reset();
+    return assistant?.hear(clip);
+  });
   ipcMain.on(IPC.PLAYBACK_IDLE, () => assistant?.playbackIdle());
 
   ipcMain.handle(IPC.RUN_COMMAND, async (_event, command: string) => {
