@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react';
-import type { LlmProviderId, LylaConfig, MemoryConfig, MemorySavePolicy, PluginInfo, VisionMode } from '@shared/types';
+import type {
+  LlmProviderId,
+  LylaConfig,
+  MemoryConfig,
+  MemorySavePolicy,
+  PluginInfo,
+  VisionMode,
+  VoiceConfig,
+} from '@shared/types';
 import type { LoadedPlugin } from '../plugins';
 import { PluginsSection } from './PluginsSection';
 import { StorageSection } from './StorageSection';
@@ -22,6 +30,14 @@ export function SettingsModal({
   // Kept as typed so commas and spaces survive while editing.
   const [allowText, setAllowText] = useState(config.companion.allowFullscreenApps.join(', '));
   const setMemory = (patch: Partial<MemoryConfig>) => setDraft({ ...draft, memory: { ...draft.memory, ...patch } });
+  const setVoice = (patch: Partial<VoiceConfig>) => setDraft({ ...draft, voice: { ...draft.voice, ...patch } });
+  const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
+  useEffect(() => {
+    navigator.mediaDevices
+      ?.enumerateDevices()
+      .then((devices) => setMics(devices.filter((d) => d.kind === 'audioinput' && d.deviceId !== 'default')))
+      .catch(() => setMics([]));
+  }, []);
 
   function setProvider(provider: LlmProviderId) {
     const shouldReplace = modelLooksInvalidForProvider(provider, draft.llm.model);
@@ -326,6 +342,56 @@ export function SettingsModal({
               />{' '}
               Web access
             </label>
+          </div>
+
+          <h2 style={{ marginTop: '0.5rem' }}>Speech to text</h2>
+          <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>Press Alt+Space to talk, again to send, Esc to cancel.</span>
+
+          <div className="field">
+            <label>Provider</label>
+            <select
+              value={draft.voice.sttProvider}
+              onChange={(e) => setVoice({ sttProvider: e.target.value as VoiceConfig['sttProvider'] })}
+            >
+              <option value="none">None</option>
+              <option value="openai">OpenAI-compatible</option>
+            </select>
+          </div>
+
+          <div className="field">
+            <label>Server address</label>
+            <input value={draft.voice.sttBaseUrl} onChange={(e) => setVoice({ sttBaseUrl: e.target.value.trim() })} />
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
+              OpenAI by default. Point it at a Whisper server on your PC to keep audio local.
+            </span>
+          </div>
+
+          <div className="field">
+            <label>API key</label>
+            <input type="password" value={draft.voice.sttApiKey} onChange={(e) => setVoice({ sttApiKey: e.target.value })} />
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
+              Leave empty to use your OpenAI chat key (OpenAI's server only).
+            </span>
+          </div>
+
+          <div className="field">
+            <label>Model</label>
+            <input value={draft.voice.sttModel} onChange={(e) => setVoice({ sttModel: e.target.value.trim() })} />
+          </div>
+
+          <div className="field">
+            <label>Microphone</label>
+            <select
+              value={draft.voice.microphoneDeviceId ?? ''}
+              onChange={(e) => setVoice({ microphoneDeviceId: e.target.value || null })}
+            >
+              <option value="">Default</option>
+              {mics.map((mic, i) => (
+                <option key={mic.deviceId} value={mic.deviceId}>
+                  {mic.label || `Microphone ${i + 1}`}
+                </option>
+              ))}
+            </select>
           </div>
 
           <h2 style={{ marginTop: '0.5rem' }}>Vision</h2>
