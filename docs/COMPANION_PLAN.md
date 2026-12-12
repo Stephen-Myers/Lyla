@@ -187,6 +187,8 @@ A setting controls how much freedom she gets: *auto-save everything*, or *auto-s
 3. Hands-free comes later: voice activity detection (Silero VAD), then a wake word (openWakeWord).
 4. Optional local TTS (Piper, Kokoro) for privacy and $0 per word.
 
+**Status (Phase 4, 2026-12-12):** push-to-talk, sentence-by-sentence speech, barge-in and playback-driven speaking state are built to `docs/superpowers/specs/2026-12-12-voice-design.md`. Alt+Space toggles recording (global shortcuts can't see a key release), Esc cancels, and recording sends on its own after 60 s. Speech-to-text goes to any OpenAI-compatible server (OpenAI by default; a local Whisper server works by changing the address). Hands-free listening (VAD) and the wake word are not built yet.
+
 ### Proactive engine: "talks to me about what's on screen, or random stuff"
 
 ```
@@ -216,7 +218,7 @@ TRIGGER  →  GATE  →  LOOK  →  DECIDE  →  DELIVER  →  LEARN
 | **1. Performance and janitor** ✅ | Snapshot slicing and throttling, telemetry channel, FFI window lookup, in-memory capture pipeline, one-call vision for multimodal models, the `Janitor` and Storage page, React memo, pausing CSS when idle (one-call vision and single-screen capture deferred, see 1B) | Done 2026-12-07 | 0 |
 | **2. Memory v2** ✅ | SQLite with JSON migration, saved conversations, token-budgeted context with a rolling summary, episodes, fact extraction with dedupe and a review queue, hybrid retrieval, brain panel, consolidation job and decay (rollups and import deferred, see Part 2) | Done 2026-12-07 | 1 |
 | **3. Companion shell** ✅ | Overlay window on any monitor, tray, quiet mode (fullscreen, mic, Do Not Disturb), power pauses, sandbox and CSP, icon, installer, auto-update. Auto-start, hide-to-tray and code signing dropped by choice (see Part 3) | Done 2026-12-11 | 0 |
-| **4. Voice** | Push-to-talk STT, sentence-by-sentence TTS, barge-in, playback events driving the avatar, then VAD | 1–2 weeks | 3 |
+| **4. Voice** | Push-to-talk STT, sentence-by-sentence TTS, barge-in, playback events driving the avatar, then VAD | Push-to-talk, sentence TTS, barge-in, playback events built 2026-12-12; VAD next | 3 |
 | **5. Proactive engine** | Triggers, gate, change detection, local ambient vision, decide/deliver/learn loop, cost meter | 2 weeks | 2, 3 |
 | **6. Avatar** | VRM character, lip sync, expressions, idle animations, low-power mode | 2+ weeks | 3, 4 |
 
