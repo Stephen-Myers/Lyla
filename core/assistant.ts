@@ -24,6 +24,7 @@ import {
   type VoiceProvider,
 } from '../ai/speech/providers';
 import { SentenceSplitter, splitForSpeech } from '../ai/speech/sentences';
+import { checkClip, createSpeechToTextProvider, type SpeechToTextProvider } from '../ai/speech/stt';
 import { buildSystemPrompt, describePersonality, detectSeriousIntent } from './personality';
 import { MemoryStore, formatFacts } from './memory';
 import { MemoryLearner } from './consolidation';
@@ -116,6 +117,9 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   private config: LylaConfig;
   private llm: LLMProvider;
   private voice: VoiceProvider;
+  private stt: SpeechToTextProvider | null;
+  /** A clip being transcribed. A new press of the talk key drops it. */
+  private hearing: AbortController | null = null;
   private memory: MemoryStore;
   private permissions: PermissionGuard;
   private tools = new ToolRegistry();
@@ -156,6 +160,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     this.config = config;
     this.llm = createLlmProvider(config.llm);
     this.voice = createVoiceProvider(config.voice);
+    this.stt = createSpeechToTextProvider(config.voice, config.llm);
     this.memory = new MemoryStore(options.memoryPath, { legacyJson: options.legacyMemoryFiles });
     this.memory.setEmbedder(createEmbedder(config.memory));
     this.learner = new MemoryLearner(
@@ -372,6 +377,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     }
     this.llm = createLlmProvider(config.llm);
     this.voice = createVoiceProvider(config.voice);
+    this.stt = createSpeechToTextProvider(config.voice, config.llm);
     this.permissions.update(config.permissions);
     this.screens.setConfig(config.vision);
     this.screens.setVision(createVisionProvider(config.llm, config.vision));
@@ -598,9 +604,58 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     this.settleIdle();
   }
 
+  /** Speech-to-text is set up, so the talk key records instead of opening the window. */
+  canListen(): boolean {
+    return this.stt !== null;
+  }
+
+  /** The mic opened. Whatever she was saying, writing or about to send is dropped (barge-in). */
+  startListening(): void {
+    this.hearing?.abort();
+    this.hearing = null;
+    this.abortActive('Interrupted');
+    this.setState('listening');
+  }
+
+  cancelListening(): void {
+    if (this.state === 'listening') this.setState('idle');
+  }
+
+  /** A recorded clip from the renderer: transcribe it and send the words as the user's message. */
+  async hear(clip: unknown): Promise<void> {
+    const checked = checkClip(clip);
+    if (!checked.ok || !this.stt) {
+      this.setState('idle');
+      if (!checked.ok && checked.reason === 'too-short') return;
+      this.notice(`I couldn't hear that: ${checked.ok ? 'speech-to-text is not set up' : checked.message}`);
+      return;
+    }
+    const hearing = new AbortController();
+    this.hearing = hearing;
+    this.setState('thinking');
+    let text: string;
+    try {
+      text = await this.stt.transcribe(checked.bytes, checked.mimeType, hearing.signal);
+    } catch (error) {
+      if (this.hearing !== hearing) return;
+      this.hearing = null;
+      logger.warn('voice', 'Transcription failed', error);
+      this.notice(`I couldn't hear that: ${error instanceof Error ? error.message : String(error)}`);
+      return;
+    }
+    // Pressing the talk key again while this was transcribing dropped it.
+    if (this.hearing !== hearing) return;
+    this.hearing = null;
+    if (!text.trim()) {
+      this.notice("I didn't catch that.");
+      return;
+    }
+    await this.handleSlashOrMessage(text);
+  }
+
   /** Back to idle once nothing is being written, made or played. An error or listening state stays. */
   private settleIdle(): void {
-    if (this.abort || this.ttsBusy || this.ttsQueue.length || this.audioPlaying) return;
+    if (this.abort || this.hearing || this.ttsBusy || this.ttsQueue.length || this.audioPlaying) return;
     if (this.state === 'listening' || this.state === 'error') return;
     this.setState('idle');
   }

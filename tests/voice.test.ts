@@ -11,6 +11,7 @@ import {
   MAX_CLIP_BYTES,
   OpenAiCompatibleSpeechToText,
   speechToTextKey,
+  type SpeechToTextProvider,
 } from '../ai/speech/stt';
 import { SentenceSplitter } from '../ai/speech/sentences';
 
@@ -252,5 +253,68 @@ describe('ElevenLabs requests', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+/** A default assistant (mock brain, voice off) with a fake speech-to-text. */
+function hearing(transcribe: SpeechToTextProvider['transcribe']) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lyla-hear-'));
+  const assistant = new LylaAssistant(structuredClone(DEFAULT_CONFIG), { memoryPath: path.join(dir, 'mem.json') });
+  (assistant as unknown as { stt: SpeechToTextProvider }).stt = { id: 'fake', transcribe };
+  return { assistant };
+}
+
+describe('hearing a clip', () => {
+  const clip = { bytes: new Uint8Array(10), mimeType: 'audio/webm', durationMs: 1500 };
+
+  it('sends the transcript as your message', async () => {
+    const { assistant } = hearing(vi.fn(async () => 'hello'));
+    await assistant.hear(clip);
+    expect(assistant.getSnapshot().messages.find((m) => m.role === 'user')?.content).toBe('hello');
+  });
+
+  it('says so when nothing was heard, or when it failed', async () => {
+    const a = hearing(vi.fn(async () => '  ')).assistant;
+    await a.hear(clip);
+    expect(a.getSnapshot().messages.at(-1)?.content).toBe("I didn't catch that.");
+    const b = hearing(
+      vi.fn(async () => {
+        throw new Error('boom');
+      }),
+    ).assistant;
+    await b.hear(clip);
+    expect(b.getSnapshot().messages.at(-1)?.content).toBe("I couldn't hear that: boom");
+    const c = hearing(vi.fn()).assistant;
+    await c.hear({ error: 'Permission denied' });
+    expect(c.getSnapshot().messages.at(-1)?.content).toBe("I couldn't hear that: Permission denied");
+  });
+
+  it('ignores an accidental press and returns to idle', async () => {
+    const transcribe = vi.fn();
+    const { assistant } = hearing(transcribe);
+    assistant.startListening();
+    await assistant.hear({ ...clip, durationMs: 200 });
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(assistant.getSnapshot().state).toBe('idle');
+  });
+
+  it('drops a transcript when you start talking again', async () => {
+    let finish!: (text: string) => void;
+    const { assistant } = hearing(vi.fn(() => new Promise<string>((r) => (finish = r))));
+    const pending = assistant.hear(clip);
+    assistant.startListening();
+    finish('old words');
+    await pending;
+    expect(assistant.getSnapshot().messages.some((m) => m.content === 'old words')).toBe(false);
+    expect(assistant.getSnapshot().state).toBe('listening');
+  });
+
+  it('cuts off a reply when you start talking (barge-in)', () => {
+    const { assistant } = hearing(vi.fn());
+    const stopped = vi.fn();
+    assistant.on('stopSpeak', stopped);
+    assistant.startListening();
+    expect(stopped).toHaveBeenCalled();
+    expect(assistant.getSnapshot().state).toBe('listening');
   });
 });
