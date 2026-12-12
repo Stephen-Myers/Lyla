@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { DEFAULT_CONFIG, mergeConfig } from '../config/defaults';
 import { LylaAssistant } from '../core/assistant';
+import type { ChatMessage } from '../shared/types';
+import { bubbleMessage } from '../src/ui/overlayBubble';
 import {
   isFullscreen,
   micInUse,
@@ -167,5 +169,28 @@ describe('silencing speech', () => {
     assistant.on('stopSpeak', stopped);
     assistant.setSilenced(true);
     expect(stopped).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('overlay bubble', () => {
+  const msg = (id: string, role: ChatMessage['role'], status: ChatMessage['status'] = 'complete'): ChatMessage => ({
+    id,
+    role,
+    content: id,
+    timestamp: 0,
+    status,
+  });
+
+  it('shows the newest assistant message that arrived after the overlay opened', () => {
+    const seen = new Set(['old']);
+    expect(bubbleMessage([msg('old', 'assistant')], seen)).toBeNull();
+    expect(bubbleMessage([msg('old', 'assistant'), msg('q', 'user'), msg('a', 'assistant', 'streaming')], seen)?.id).toBe('a');
+    expect(bubbleMessage([msg('a', 'assistant'), msg('t', 'tool'), msg('q', 'user')], seen)?.id).toBe('a');
+  });
+
+  it('skips empty and failed replies', () => {
+    const empty = { ...msg('e', 'assistant', 'streaming'), content: '' };
+    expect(bubbleMessage([empty], new Set())).toBeNull();
+    expect(bubbleMessage([msg('x', 'assistant', 'error')], new Set())).toBeNull();
   });
 });

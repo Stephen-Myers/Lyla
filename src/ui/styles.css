@@ -895,3 +895,80 @@ button {
   font-size: 0.72rem;
   text-align: center;
 }
+
+/* ---- Overlay window (#overlay) ---- */
+html.overlay,
+html.overlay body,
+html.overlay #root {
+  background: transparent;
+}
+
+.overlay-root {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: calc(100% - 16px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  /* Empty space stays click-through; only the children catch the mouse. */
+  pointer-events: none;
+}
+
+.overlay-root > * {
+  pointer-events: auto;
+}
+
+.overlay-orb {
+  width: 90px;
+  height: 110px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.overlay-orb:active {
+  cursor: grabbing;
+}
+
+.overlay-orb .holo-avatar {
+  transform: scale(0.5);
+  transform-origin: top left;
+}
+
+.overlay-bubble {
+  max-width: 300px;
+  max-height: 96px;
+  overflow: hidden;
+  padding: 8px 12px;
+  border-radius: 12px 12px 4px 12px;
+  background: rgba(10, 18, 32, 0.92);
+  border: 1px solid var(--panel-border);
+  box-shadow: var(--glow);
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  opacity: 1;
+  transition: opacity 0.4s ease;
+}
+
+.overlay-bubble.fading {
+  opacity: 0;
+}
+
+.overlay-input {
+  width: 240px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--panel-border);
+  background: rgba(10, 18, 32, 0.92);
+  outline: none;
+  font-size: 13px;
+}
+
+.overlay-input:focus {
+  border-color: var(--cyan);
+}
