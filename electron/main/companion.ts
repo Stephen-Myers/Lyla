@@ -78,6 +78,18 @@ export function startCompanion(deps: CompanionDeps): Companion {
   // Above borderless-fullscreen games, for apps on the allow list.
   overlay.setAlwaysOnTop(true, 'screen-saver');
   overlay.setIgnoreMouseEvents(true, { forward: true });
+  // Alt+F4 on the overlay turns it off (the tray brings it back) instead of destroying it.
+  let quitting = false;
+  const onBeforeQuit = () => {
+    quitting = true;
+  };
+  app.on('before-quit', onBeforeQuit);
+  overlay.on('close', (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    deps.applyConfig({ companion: { ...deps.getConfig().companion, overlay: false } });
+    refresh();
+  });
   overlay.once('ready-to-show', () => {
     ready = true;
     applyState();
@@ -256,6 +268,7 @@ export function startCompanion(deps: CompanionDeps): Companion {
     },
     dispose() {
       clearInterval(pollTimer);
+      app.off('before-quit', onBeforeQuit);
       powerMonitor.off('lock-screen', suspend);
       powerMonitor.off('suspend', suspend);
       powerMonitor.off('unlock-screen', resume);

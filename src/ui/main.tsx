@@ -20,6 +20,7 @@ syncHidden();
 // The overlay window loads this same page with #overlay.
 const isOverlay = location.hash === '#overlay';
 document.documentElement.classList.toggle('overlay', isOverlay);
+if (isOverlay) document.title = 'LYLA overlay';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>{isOverlay ? <Overlay /> : <App />}</StrictMode>,

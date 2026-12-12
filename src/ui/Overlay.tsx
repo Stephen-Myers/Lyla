@@ -150,6 +150,12 @@ export function Overlay() {
           if (d.moved < DRAG_THRESHOLD_PX) window.lyla?.showMain();
           else window.lyla?.overlayDragEnd();
         }}
+        // Capture can be lost without a pointerup; a stuck drag would keep the window catching clicks.
+        onLostPointerCapture={() => {
+          const d = drag.current;
+          drag.current = null;
+          if (d && d.moved >= DRAG_THRESHOLD_PX) window.lyla?.overlayDragEnd();
+        }}
       >
         <HoloAvatar state={state} />
       </div>
