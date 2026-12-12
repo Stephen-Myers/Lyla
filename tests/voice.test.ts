@@ -6,6 +6,7 @@ import {
   OpenAiCompatibleSpeechToText,
   speechToTextKey,
 } from '../ai/speech/stt';
+import { SentenceSplitter } from '../ai/speech/sentences';
 
 describe('speech-to-text key', () => {
   const voice = { ...DEFAULT_CONFIG.voice, sttProvider: 'openai' as const };
@@ -99,5 +100,39 @@ describe('voice config', () => {
     expect(merged.voice.sttProvider).toBe('none');
     expect(merged.voice.sttBaseUrl).toBe('https://api.openai.com/v1');
     expect(merged.voice.sttModel).toBe('gpt-4o-mini-transcribe');
+  });
+});
+
+describe('sentence splitter', () => {
+  const feed = (tokens: string[]) => {
+    const s = new SentenceSplitter();
+    return [...tokens.flatMap((t) => s.push(t)), ...s.flush()];
+  };
+
+  it('cuts sentences as tokens arrive', () => {
+    const s = new SentenceSplitter();
+    expect(s.push('The first sentence is ')).toEqual([]);
+    expect(s.push('here. The sec')).toEqual(['The first sentence is here.']);
+    expect(s.push('ond one is here! And')).toEqual(['The second one is here!']);
+    expect(s.flush()).toEqual(['And']);
+  });
+
+  it('joins short pieces to the next sentence', () => {
+    expect(feed(['Sure! ', 'I can look at that for you. '])).toEqual(['Sure! I can look at that for you.']);
+    expect(feed(['Hi.'])).toEqual(['Hi.']);
+  });
+
+  it('treats line breaks as boundaries and strips markdown', () => {
+    expect(feed(['**Bold claim** is made here\n', '- a list item that is long'])).toEqual([
+      'Bold claim is made here',
+      '- a list item that is long',
+    ]);
+  });
+
+  it('never speaks code blocks or cuts inside them', () => {
+    expect(
+      feed(['Here is the code you asked for. ', '```ts\nconst a = 1.\n', 'b();\n```', '\nThat should do it for now.']),
+    ).toEqual(['Here is the code you asked for.', 'That should do it for now.']);
+    expect(feed(['This part is spoken aloud. ', '```\nunfinished. code'])).toEqual(['This part is spoken aloud.']);
   });
 });
