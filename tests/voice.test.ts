@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,6 +14,7 @@ import {
   type SpeechToTextProvider,
 } from '../ai/speech/stt';
 import { SentenceSplitter } from '../ai/speech/sentences';
+import { createPushToTalk, MAX_LISTEN_MS } from '../electron/main/pushToTalk';
 
 describe('speech-to-text key', () => {
   const voice = { ...DEFAULT_CONFIG.voice, sttProvider: 'openai' as const };
@@ -316,5 +317,65 @@ describe('hearing a clip', () => {
     assistant.startListening();
     expect(stopped).toHaveBeenCalled();
     expect(assistant.getSnapshot().state).toBe('listening');
+  });
+});
+
+describe('push-to-talk', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const make = (can = true) => {
+    const deps = {
+      canListen: vi.fn(() => can),
+      fallback: vi.fn(),
+      start: vi.fn(),
+      finish: vi.fn(),
+      armEscape: vi.fn(),
+    };
+    return { deps, ptt: createPushToTalk(deps) };
+  };
+
+  it('opens the window instead when speech-to-text is off', () => {
+    const { deps, ptt } = make(false);
+    ptt.press();
+    expect(deps.fallback).toHaveBeenCalled();
+    expect(deps.start).not.toHaveBeenCalled();
+  });
+
+  it('press to start, press to send', () => {
+    const { deps, ptt } = make();
+    ptt.press();
+    expect(deps.start).toHaveBeenCalled();
+    expect(deps.armEscape).toHaveBeenLastCalledWith(true);
+    ptt.press();
+    expect(deps.finish).toHaveBeenCalledWith('stop');
+    expect(deps.armEscape).toHaveBeenLastCalledWith(false);
+  });
+
+  it('Esc cancels, and does nothing when not listening', () => {
+    const { deps, ptt } = make();
+    ptt.escape();
+    expect(deps.finish).not.toHaveBeenCalled();
+    ptt.press();
+    ptt.escape();
+    expect(deps.finish).toHaveBeenCalledWith('cancel');
+  });
+
+  it('sends on its own after 60 seconds', () => {
+    const { deps, ptt } = make();
+    ptt.press();
+    vi.advanceTimersByTime(MAX_LISTEN_MS);
+    expect(deps.finish).toHaveBeenCalledWith('stop');
+    ptt.press();
+    expect(deps.start).toHaveBeenCalledTimes(2);
+  });
+
+  it('still ends the recording if speech-to-text was turned off meanwhile', () => {
+    const { deps, ptt } = make();
+    ptt.press();
+    deps.canListen.mockReturnValue(false);
+    ptt.press();
+    expect(deps.finish).toHaveBeenCalledWith('stop');
+    expect(deps.fallback).not.toHaveBeenCalled();
   });
 });

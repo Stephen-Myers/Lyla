@@ -17,7 +17,15 @@ import { mergePlugins } from '../../config/defaults';
 import { logger } from '../../core/logging';
 import { Janitor, type RetentionRule } from '../../core/janitor';
 import { closeAllMemoryStores, legacyMemoryFiles, memoryPathIn } from '../../core/memory';
-import { IPC, type BrainRequest, type LylaConfig, type PluginActionResult, type PluginInfo, type UiMode } from '../../shared/types';
+import {
+  IPC,
+  type BrainRequest,
+  type ListenCommand,
+  type LylaConfig,
+  type PluginActionResult,
+  type PluginInfo,
+  type UiMode,
+} from '../../shared/types';
 import { PluginInstallError, PluginStore } from '../../core/plugins/store';
 import { createElectronCaptureProvider } from '../../vision/capture/electron';
 import { preprocessWithElectron } from '../../vision/preprocess/electron';
@@ -26,12 +34,14 @@ import { ScreenManager } from '../../vision/ScreenManager';
 import { createWindowInspector } from '../../vision/window/create';
 import { startCompanion, type Companion } from './companion';
 import { startUpdater } from './updater';
+import { createPushToTalk } from './pushToTalk';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 let mainWindow: BrowserWindow | null = null;
 let assistant: LylaAssistant | null = null;
 let companion: Companion | null = null;
+let pushToTalk: ReturnType<typeof createPushToTalk> | null = null;
 
 const isDev = !app.isPackaged;
 
@@ -431,6 +441,9 @@ function registerIpc(): void {
     };
   });
 
+  ipcMain.handle(IPC.VOICE_CLIP, (_event, clip: unknown) => assistant?.hear(clip));
+  ipcMain.on(IPC.PLAYBACK_IDLE, () => assistant?.playbackIdle());
+
   ipcMain.handle(IPC.RUN_COMMAND, async (_event, command: string) => {
     if (!assistant) return;
     await assistant.handleSlashOrMessage(command);
@@ -485,11 +498,28 @@ app.whenReady().then(() => {
   });
   startUpdater((version) => companion?.setUpdateReady(version));
 
+  // The main window records and plays audio; it exists for as long as LYLA runs.
+  const listen = (command: ListenCommand) => mainWindow?.webContents.send(IPC.VOICE_LISTEN, command);
+  const talk = createPushToTalk({
+    canListen: () => assistant?.canListen() ?? false,
+    fallback: showMain,
+    start: () => {
+      assistant?.startListening();
+      listen({ action: 'start', deviceId: assistant?.getConfig().voice.microphoneDeviceId ?? null });
+    },
+    finish: (action) => {
+      listen({ action });
+      if (action === 'cancel') assistant?.cancelListening();
+    },
+    armEscape: (on) => {
+      if (on) globalShortcut.register('Escape', () => talk.escape());
+      else globalShortcut.unregister('Escape');
+    },
+  });
+  pushToTalk = talk;
+
   try {
-    globalShortcut.register(config.voice.hotkey || 'Alt+Space', () => {
-      mainWindow?.webContents.send(IPC.STATE, 'listening');
-      showMain();
-    });
+    globalShortcut.register(config.voice.hotkey || 'Alt+Space', () => talk.press());
   } catch (error) {
     logger.warn('hotkey', 'Failed to register hotkey', error);
   }
@@ -502,6 +532,7 @@ app.whenReady().then(() => {
 app.on('will-quit', () => {
   companion?.dispose();
   companion = null;
+  pushToTalk?.dispose();
   janitor?.stop();
   assistant?.stopServices();
   closeAllMemoryStores();

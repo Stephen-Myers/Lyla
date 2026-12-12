@@ -3,6 +3,7 @@ import {
   IPC,
   type AssistantSnapshot,
   type AssistantState,
+  type ListenCommand,
   type LylaConfig,
   type PluginActionResult,
   type PluginInfo,
@@ -13,6 +14,7 @@ import {
   type StorageUsage,
   type SystemTelemetry,
   type UiMode,
+  type VoiceClip,
 } from '../../shared/types';
 
 export interface LylaBridge {
@@ -31,6 +33,11 @@ export interface LylaBridge {
   onConfirmClosed: (cb: (id: string) => void) => () => void;
   onSpeak: (cb: (payload: SpeakPayload) => void) => () => void;
   onStopSpeak: (cb: () => void) => () => void;
+  /** Main window only: start, stop or cancel recording. */
+  onVoiceListen: (cb: (command: ListenCommand) => void) => () => void;
+  voiceClip: (clip: VoiceClip) => Promise<void>;
+  /** Every queued clip has finished playing. */
+  playbackIdle: () => void;
   getPluginSnapshot: (id: string) => Promise<unknown>;
   pluginAction: (id: string, action: string, args?: unknown) => Promise<PluginActionResult>;
   onPluginSnapshot: (cb: (payload: { id: string; snapshot: unknown }) => void) => () => void;
@@ -105,6 +112,13 @@ const bridge: LylaBridge = {
     ipcRenderer.on(IPC.STOP_SPEAK, listener);
     return () => ipcRenderer.removeListener(IPC.STOP_SPEAK, listener);
   },
+  onVoiceListen: (cb) => {
+    const listener = (_event: IpcRendererEvent, command: ListenCommand) => cb(command);
+    ipcRenderer.on(IPC.VOICE_LISTEN, listener);
+    return () => ipcRenderer.removeListener(IPC.VOICE_LISTEN, listener);
+  },
+  voiceClip: (clip) => ipcRenderer.invoke(IPC.VOICE_CLIP, clip),
+  playbackIdle: () => ipcRenderer.send(IPC.PLAYBACK_IDLE),
   getPluginSnapshot: (id) => ipcRenderer.invoke(IPC.GET_PLUGIN_SNAPSHOT, id),
   pluginAction: (id, action, args) => ipcRenderer.invoke(IPC.PLUGIN_ACTION, id, action, args ?? {}),
   onPluginSnapshot: (cb) => {
