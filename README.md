@@ -14,7 +14,8 @@ https://youtu.be/jm5UvJ7xr0Q
 - Memory you can store, recall, and forget, with confirmation before anything is written or removed
 - Spoken replies through ElevenLabs
 - Holographic desktop UI with avatar states, telemetry, an activity feed, and a vision panel
-- Window layouts: minimal, desktop, and immersive
+- Window layouts: minimal and desktop
+- An always-on-top companion overlay you can drag to any monitor, and a tray menu
 - Stop a running reply with the **Stop** button, `stop`, or `/stop`
 
 ## Quick start
@@ -29,6 +30,22 @@ Use the LYLA desktop window that opens. The Vite page in a normal browser has no
 ```bash
 npm test
 ```
+
+### Build and publish an installer
+
+```bash
+npm run electron:build
+```
+
+This writes `release/LYLA Setup <version>.exe`. Installed copies check GitHub Releases at startup and every 6 hours, download new versions in the background, and install them when LYLA quits (the tray shows when one is ready).
+
+To publish a release: bump `version` in `package.json`, then, with a GitHub token that can write releases:
+
+```bash
+GH_TOKEN=<your token> npx electron-builder --publish always
+```
+
+electron-builder uploads the installer and `latest.yml` to a draft release; publish the draft on GitHub to make the update available. The installer is not code-signed, so the first install from a browser download shows Windows SmartScreen: click **More info → Run anyway**. Updates LYLA downloads itself don't show it.
 
 ## Configure
 
@@ -59,6 +76,14 @@ Listening, wake word, and speech-to-text are not wired up yet. `Alt+Space` only 
 A vision model is optional. Leave it empty to use the chat model. With Ollama, a vision model such as `llava` can read the image locally.
 
 **Keep vision on this machine** blocks OpenAI and Anthropic from receiving screenshots. Password managers and similar apps are excluded from capture. You can also pause vision without changing the rest of the settings.
+
+### Companion overlay
+
+While LYLA is open, a small orb sits on top of your other windows, bottom-right of the main screen at first. Her replies and plugin news show in a speech bubble that fades after a few seconds. Drag the orb to move her to any monitor; she remembers the spot. Hover to get a text box, and click the orb or bubble to bring up the full window. Clicks anywhere else go through to whatever is underneath.
+
+She goes quiet (overlay hidden, nothing spoken aloud) while another app is fullscreen or another program is using the microphone, or when you turn on **Do Not Disturb** in the tray. Her messages still land in the chat. Apps listed under **Settings → Companion** can be fullscreen without hiding her, which is useful for an emulator. Vision and telemetry pause while the PC is locked or asleep.
+
+The tray icon has Open, Show overlay, Mute, Pause vision, Do Not Disturb, and Quit. Closing the main window quits LYLA completely. LYLA never starts on its own at login.
 
 ### Plugins (optional)
 

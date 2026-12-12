@@ -173,6 +173,8 @@ A setting controls how much freedom she gets: *auto-save everything*, or *auto-s
 | **Packaging** | electron-builder NSIS is already set up. Add an icon, `electron-updater` with GitHub Releases, and code signing (otherwise SmartScreen warns on install). Run `npm run electron:build` end to end; it isn't exercised today. |
 | **Hardening** | `sandbox: true` for the renderer (`main/index.ts:94` currently disables it) and a strict CSP. |
 
+**Status (Phase 3, 2026-12-11):** built to `docs/superpowers/specs/2026-12-11-companion-shell-design.md`, which changes the table above in three ways: LYLA never starts at login, closing the main window quits it (no hide-to-tray), and the overlay works on any monitor instead of a chosen one. Releases are unsigned. Quiet mode reads the microphone from Windows' privacy record and treats a foreground window that exactly covers a display as fullscreen; apps on the Settings allow list are exempt. Logic is in `electron/main/companionRules.ts` with tests in `tests/companion.test.ts`.
+
 **Avatar.** Make it an original character (no existing IP). Recommendation: **VRM through `three.js` + `@pixiv/three-vrm`**. It's an open format, and VRoid Studio can produce an original LYLA model. Lip sync can come from audio amplitude (a WebAudio `AnalyserNode`), with visemes later. Expressions come from assistant state plus sentiment tags the model emits ("[smile]", stripped before TTS). Render at about 30 fps when active, about 10 fps when idle, and 0 when hidden. Keep the CSS holo as the low-power fallback. Live2D also works, but the Cubism SDK has licensing terms to check.
 
 ---
@@ -213,7 +215,7 @@ TRIGGER  →  GATE  →  LOOK  →  DECIDE  →  DELIVER  →  LEARN
 | **0. Correctness and safety** ✅ | Bugs 1–8 from Part 1A, plus tests for the Anthropic tool round-trip and `open_application` input | Done 2026-12-07 | — |
 | **1. Performance and janitor** ✅ | Snapshot slicing and throttling, telemetry channel, FFI window lookup, in-memory capture pipeline, one-call vision for multimodal models, the `Janitor` and Storage page, React memo, pausing CSS when idle (one-call vision and single-screen capture deferred, see 1B) | Done 2026-12-07 | 0 |
 | **2. Memory v2** ✅ | SQLite with JSON migration, saved conversations, token-budgeted context with a rolling summary, episodes, fact extraction with dedupe and a review queue, hybrid retrieval, brain panel, consolidation job and decay (rollups and import deferred, see Part 2) | Done 2026-12-07 | 1 |
-| **3. Companion shell** | Overlay window, tray, auto-start, single instance, Do Not Disturb detection, packaging and auto-update | ~1 week | 0 (can run alongside 2) |
+| **3. Companion shell** ✅ | Overlay window on any monitor, tray, quiet mode (fullscreen, mic, Do Not Disturb), power pauses, sandbox and CSP, icon, installer, auto-update. Auto-start, hide-to-tray and code signing dropped by choice (see Part 3) | Done 2026-12-11 | 0 |
 | **4. Voice** | Push-to-talk STT, sentence-by-sentence TTS, barge-in, playback events driving the avatar, then VAD | 1–2 weeks | 3 |
 | **5. Proactive engine** | Triggers, gate, change detection, local ambient vision, decide/deliver/learn loop, cost meter | 2 weeks | 2, 3 |
 | **6. Avatar** | VRM character, lip sync, expressions, idle animations, low-power mode | 2+ weeks | 3, 4 |

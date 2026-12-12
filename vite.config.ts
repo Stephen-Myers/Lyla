@@ -13,7 +13,7 @@ export default defineConfig({
           build: {
             outDir: 'dist-electron/main',
             rollupOptions: {
-              external: ['electron', 'systeminformation', 'electron-store', 'node:sqlite'],
+              external: ['electron', 'systeminformation', 'electron-store', 'electron-updater', 'node:sqlite'],
             },
           },
           resolve: {

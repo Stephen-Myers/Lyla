@@ -23,6 +23,7 @@
   "private": true,
   "dependencies": {
     "electron-store": "^10.0.1",
+    "electron-updater": "^6.8.11",
     "eventemitter3": "^5.0.1",
     "fflate": "^0.8.3",
     "nanoid": "^5.1.5",
@@ -38,7 +39,7 @@
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.2",
     "electron": "^35.0.1",
-    "electron-builder": "^25.1.8",
+    "electron-builder": "^26.18.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "typescript": "^5.8.2",
@@ -61,7 +62,24 @@
     "win": {
       "target": [
         "nsis"
-      ]
+      ],
+      "icon": "build/icon.png"
+    },
+    "extraResources": [
+      {
+        "from": "build/icon.png",
+        "to": "icon.png"
+      }
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Stephen-Myers",
+        "repo": "Lyla"
+      }
+    ],
+    "toolsets": {
+      "winCodeSign": "1.1.0"
     }
   }
 }

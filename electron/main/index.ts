@@ -25,6 +25,7 @@ import { PrivacyManager } from '../../vision/privacy';
 import { ScreenManager } from '../../vision/ScreenManager';
 import { createWindowInspector } from '../../vision/window/create';
 import { startCompanion, type Companion } from './companion';
+import { startUpdater } from './updater';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -482,6 +483,7 @@ app.whenReady().then(() => {
     showMain,
     mainVisible,
   });
+  startUpdater((version) => companion?.setUpdateReady(version));
 
   try {
     globalShortcut.register(config.voice.hotkey || 'Alt+Space', () => {
