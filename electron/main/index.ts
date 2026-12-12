@@ -23,11 +23,14 @@ import { createElectronCaptureProvider } from '../../vision/capture/electron';
 import { preprocessWithElectron } from '../../vision/preprocess/electron';
 import { PrivacyManager } from '../../vision/privacy';
 import { ScreenManager } from '../../vision/ScreenManager';
+import { createWindowInspector } from '../../vision/window/create';
+import { startCompanion, type Companion } from './companion';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 let mainWindow: BrowserWindow | null = null;
 let assistant: LylaAssistant | null = null;
+let companion: Companion | null = null;
 
 const isDev = !app.isPackaged;
 
@@ -36,12 +39,27 @@ const isPrimaryInstance = app.requestSingleInstanceLock();
 if (!isPrimaryInstance) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    if (!mainWindow) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    mainWindow.focus();
-  });
+  app.on('second-instance', () => showMain());
+}
+
+function showMain(): void {
+  if (!mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+const iconPath = app.isPackaged
+  ? path.join(process.resourcesPath, 'icon.png')
+  : path.join(__dirname, '../../build/icon.png');
+
+const mainVisible = () => Boolean(mainWindow?.isVisible() && !mainWindow.isMinimized());
+
+/** Main UI, or the overlay with hash 'overlay'. */
+function loadView(win: BrowserWindow, hash?: string): void {
+  const devUrl = process.env.VITE_DEV_SERVER_URL || (isDev ? 'http://localhost:5173' : null);
+  if (devUrl) void win.loadURL(hash ? `${devUrl}#${hash}` : devUrl);
+  else void win.loadFile(path.join(__dirname, '../../dist/index.html'), hash ? { hash } : undefined);
 }
 let pluginStore: PluginStore | null = null;
 
@@ -105,13 +123,14 @@ function createWindow(): void {
     minHeight: 520,
     backgroundColor: '#05080f',
     title: 'LYLA',
+    icon: iconPath,
     show: false,
     autoHideMenuBar: true,
     webPreferences: {
       preload,
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
   });
 
@@ -129,37 +148,32 @@ function createWindow(): void {
     return { action: 'deny' };
   });
 
-  const devUrl = process.env.VITE_DEV_SERVER_URL || (isDev ? 'http://localhost:5173' : null);
-  if (devUrl) {
-    void mainWindow.loadURL(devUrl);
-  } else {
-    void mainWindow.loadFile(path.join(__dirname, '../../dist/index.html'));
-  }
+  loadView(mainWindow);
 
   // Telemetry refreshes only while the window can be seen.
-  const updateTelemetry = () =>
-    assistant?.setTelemetryActive(Boolean(mainWindow?.isVisible() && !mainWindow.isMinimized()));
+  const updateTelemetry = () => assistant?.setTelemetryActive(mainVisible());
   mainWindow.on('show', updateTelemetry);
   mainWindow.on('hide', updateTelemetry);
   mainWindow.on('minimize', updateTelemetry);
   mainWindow.on('restore', updateTelemetry);
 
+  // Closing the main window quits LYLA, overlay included, so nothing keeps running.
   mainWindow.on('closed', () => {
     mainWindow = null;
     assistant?.setTelemetryActive(false);
+    app.quit();
   });
 }
 
+/** To the main window and the overlay. */
+function broadcast(channel: string, payload: unknown): void {
+  for (const win of BrowserWindow.getAllWindows()) win.webContents.send(channel, payload);
+}
+
 function wireAssistant(instance: LylaAssistant): void {
-  instance.on('stream', (chunk) => {
-    mainWindow?.webContents.send(IPC.STREAM, chunk);
-  });
-  instance.on('state', (state) => {
-    mainWindow?.webContents.send(IPC.STATE, state);
-  });
-  instance.on('snapshot', (snapshot) => {
-    mainWindow?.webContents.send(IPC.TELEMETRY, snapshot);
-  });
+  instance.on('stream', (chunk) => broadcast(IPC.STREAM, chunk));
+  instance.on('state', (state) => broadcast(IPC.STATE, state));
+  instance.on('snapshot', (snapshot) => broadcast(IPC.TELEMETRY, snapshot));
   instance.on('telemetry', (telemetry) => {
     mainWindow?.webContents.send(IPC.SYSTEM_TELEMETRY, telemetry);
   });
@@ -183,6 +197,7 @@ function wireAssistant(instance: LylaAssistant): void {
   });
   instance.on('configChanged', (config) => {
     saveConfig(config);
+    companion?.refresh();
   });
   instance.on('pluginsChanged', (plugins) => {
     mainWindow?.webContents.send(IPC.PLUGINS_CHANGED, plugins);
@@ -265,6 +280,7 @@ function registerIpc(): void {
 
   ipcMain.handle(IPC.SET_CONFIG, (_event, partial: Partial<LylaConfig>) => {
     const next = applyConfig(partial);
+    companion?.refresh();
     // Turning off "Save screenshots" removes the ones already saved.
     janitor?.sweep();
     return next;
@@ -428,9 +444,12 @@ app.whenReady().then(() => {
   logger.initFileSink(userData);
   const memoryPath = memoryPathIn(userData);
   const captureDir = path.join(app.getPath('userData'), 'vision-captures');
+  // One PowerShell helper answers both screen vision and quiet-mode checks.
+  const inspector = createWindowInspector();
   const screenManager = new ScreenManager({
     capture: createElectronCaptureProvider({
       captureDir,
+      inspector,
       keepCaptures: () => (assistant?.getConfig() ?? config).vision.keepCaptures,
     }),
     privacy: new PrivacyManager(config.vision),
@@ -452,12 +471,22 @@ app.whenReady().then(() => {
   assistant.start();
   registerIpc();
   createWindow();
+  companion = startCompanion({
+    preload: resolvePreloadPath(),
+    loadView,
+    iconPath,
+    inspector,
+    assistant,
+    getConfig: () => assistant?.getConfig() ?? loadConfig(),
+    applyConfig,
+    showMain,
+    mainVisible,
+  });
 
   try {
     globalShortcut.register(config.voice.hotkey || 'Alt+Space', () => {
       mainWindow?.webContents.send(IPC.STATE, 'listening');
-      mainWindow?.show();
-      mainWindow?.focus();
+      showMain();
     });
   } catch (error) {
     logger.warn('hotkey', 'Failed to register hotkey', error);
@@ -468,10 +497,11 @@ app.whenReady().then(() => {
   });
 });
 
-app.on('window-all-closed', () => {
+app.on('will-quit', () => {
+  companion?.dispose();
+  companion = null;
   janitor?.stop();
   assistant?.stopServices();
   closeAllMemoryStores();
   globalShortcut.unregisterAll();
-  if (process.platform !== 'darwin') app.quit();
 });

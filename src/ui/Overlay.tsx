@@ -6,7 +6,6 @@ import { bubbleMessage } from './overlayBubble';
 const BUBBLE_MS = 8000;
 const FADE_MS = 400;
 const DRAG_THRESHOLD_PX = 4;
-const BUBBLE_CHARS = 280;
 /** Moving from the orb to the input crosses empty space; keep the input up meanwhile. */
 const HOVER_LINGER_MS = 600;
 
@@ -92,9 +91,6 @@ export function Overlay() {
     };
   }, [bubbleId, bubbleDone, pinned]);
 
-  const content = bubble?.content.trim() ?? '';
-  const shown = content.length > BUBBLE_CHARS ? `…${content.slice(-BUBBLE_CHARS)}` : content;
-
   return (
     <div className="overlay-root">
       {bubble && (
@@ -104,7 +100,7 @@ export function Overlay() {
           title="Open LYLA"
           onClick={() => window.lyla?.showMain()}
         >
-          {shown}
+          <span className="overlay-bubble-text">{bubble.content.trim()}</span>
         </div>
       )}
       {(hover || focused || text) && (

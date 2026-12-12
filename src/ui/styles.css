@@ -939,8 +939,6 @@ html.overlay #root {
 
 .overlay-bubble {
   max-width: 300px;
-  max-height: 96px;
-  overflow: hidden;
   padding: 8px 12px;
   border-radius: 12px 12px 4px 12px;
   background: rgba(10, 18, 32, 0.92);
@@ -953,6 +951,14 @@ html.overlay #root {
   cursor: pointer;
   opacity: 1;
   transition: opacity 0.4s ease;
+}
+
+/* Whole lines only (clamped inside the padding); the full reply is one click away. */
+.overlay-bubble-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .overlay-bubble.fading {
