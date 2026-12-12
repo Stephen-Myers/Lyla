@@ -27,6 +27,9 @@ export const DEFAULT_CONFIG: LylaConfig = {
     hotkey: 'Alt+Space',
     ttsProvider: 'none',
     sttProvider: 'none',
+    sttBaseUrl: 'https://api.openai.com/v1',
+    sttApiKey: '',
+    sttModel: 'gpt-4o-mini-transcribe',
     voiceId: '',
     apiKey: '',
     modelId: 'eleven_multilingual_v2',
@@ -101,7 +104,12 @@ export function mergeConfig(partial: Partial<LylaConfig> | undefined): LylaConfi
     // Older configs may hold 'immersive', which was removed; it opens as desktop.
     uiMode: partial.uiMode === 'minimal' ? 'minimal' : 'desktop',
     personality: { ...DEFAULT_CONFIG.personality, ...partial.personality },
-    voice: { ...DEFAULT_CONFIG.voice, ...partial.voice },
+    voice: {
+      ...DEFAULT_CONFIG.voice,
+      ...partial.voice,
+      // Older configs may hold 'whisper' or 'local', which were never built.
+      sttProvider: partial.voice?.sttProvider === 'openai' ? 'openai' : 'none',
+    },
     permissions: { ...DEFAULT_CONFIG.permissions, ...partial.permissions },
     user: {
       ...DEFAULT_CONFIG.user,

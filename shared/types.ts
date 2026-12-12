@@ -41,7 +41,13 @@ export interface VoiceConfig {
   sensitivity: number;
   hotkey: string;
   ttsProvider: 'edge' | 'openai' | 'elevenlabs' | 'local' | 'none';
-  sttProvider: 'whisper' | 'openai' | 'local' | 'none';
+  /** 'openai' means any OpenAI-compatible transcription server. */
+  sttProvider: 'openai' | 'none';
+  /** Transcription server, e.g. https://api.openai.com/v1 or a local Whisper server. */
+  sttBaseUrl: string;
+  /** Empty: the OpenAI chat key is used, but only for api.openai.com. */
+  sttApiKey: string;
+  sttModel: string;
   /** ElevenLabs voice ID (from the voice URL / voice settings). */
   voiceId: string;
   /** ElevenLabs (or other TTS) API key. */
@@ -373,7 +379,20 @@ export const IPC = {
   OVERLAY_DRAG: 'lyla:overlay-drag',
   OVERLAY_DRAG_END: 'lyla:overlay-drag-end',
   SHOW_MAIN: 'lyla:show-main',
+  /** Main → main window: start, stop or cancel recording. */
+  VOICE_LISTEN: 'lyla:voice-listen',
+  /** Main window → main: the recorded clip (or the recorder's error). */
+  VOICE_CLIP: 'lyla:voice-clip',
+  /** Main window → main: every queued clip has finished playing. */
+  PLAYBACK_IDLE: 'lyla:playback-idle',
 } as const;
+
+export type VoiceClip = { bytes: Uint8Array; mimeType: string; durationMs: number } | { error: string };
+
+export type ListenCommand =
+  | { action: 'start'; deviceId: string | null }
+  | { action: 'stop' }
+  | { action: 'cancel' };
 
 /** Result of a UI-initiated plugin action. */
 export interface PluginActionResult {

@@ -2,21 +2,6 @@
 
 import type { VoiceConfig } from '../../shared/types';
 
-export interface SpeechToTextResult {
-  text: string;
-  isFinal: boolean;
-}
-
-export interface SpeechToTextProvider {
-  readonly id: string;
-  start(options: {
-    deviceId?: string | null;
-    onPartial: (result: SpeechToTextResult) => void;
-    signal?: AbortSignal;
-  }): Promise<void>;
-  stop(): Promise<void>;
-}
-
 export interface VoiceSynthesizeRequest {
   text: string;
   voiceId?: string;
@@ -33,14 +18,6 @@ export interface VoiceProvider {
   readonly id: string;
   synthesize(request: VoiceSynthesizeRequest): Promise<SynthesizedAudio>;
   stop(): Promise<void>;
-}
-
-export class NoopSpeechToTextProvider implements SpeechToTextProvider {
-  readonly id = 'none';
-  async start(): Promise<void> {
-    throw new Error('Speech-to-text is not configured yet.');
-  }
-  async stop(): Promise<void> {}
 }
 
 export class NoopVoiceProvider implements VoiceProvider {
