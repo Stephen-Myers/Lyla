@@ -30,6 +30,8 @@
     "zod": "^3.24.2"
   },
   "devDependencies": {
+    "@fontsource/orbitron": "^5.3.1",
+    "@fontsource/sora": "^5.3.1",
     "@types/node": "^22.13.10",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
