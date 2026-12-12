@@ -6,6 +6,7 @@ import {
   shouldBeQuiet,
 } from '../electron/main/companionRules';
 import type { ForegroundWindow } from '../vision/window/inspector';
+import { parseMicEntries, WindowsWindowInspector } from '../vision/window/windows';
 
 const screenA = { x: 0, y: 0, width: 1920, height: 1080 };
 const screenB = { x: 1920, y: 0, width: 1920, height: 1080 };
@@ -81,5 +82,39 @@ describe('overlay position', () => {
   it('falls back to the primary screen when the saved screen is gone', () => {
     expect(overlayPosition({ x: 5000, y: 0 }, [primary], primary, size)).toEqual({ x: 1556, y: 756 });
     expect(overlayPosition(null, [primary], primary, size)).toEqual({ x: 1556, y: 756 });
+  });
+});
+
+describe('microphone query', () => {
+  it('parses the helper answer', () => {
+    expect(parseMicEntries('[{"app":"a","start":1,"stop":0}]')).toEqual([{ app: 'a', start: 1, stop: 0 }]);
+    expect(parseMicEntries('[]')).toEqual([]);
+    expect(parseMicEntries(null)).toBeNull();
+    expect(parseMicEntries('nope')).toBeNull();
+  });
+
+  it.skipIf(process.platform !== 'win32')(
+    'asks the same helper for mic users and the foreground window',
+    async () => {
+      const inspector = new WindowsWindowInspector();
+      try {
+        const users = await inspector.getMicrophoneUsers();
+        expect(Array.isArray(users)).toBe(true);
+        const child = (inspector as unknown as { child: unknown }).child;
+        await inspector.getForegroundWindow();
+        expect((inspector as unknown as { child: unknown }).child).toBe(child);
+      } finally {
+        inspector.dispose();
+      }
+    },
+    20_000,
+  );
+});
+
+describe('helper script', () => {
+  it('keeps backslashes in the registry path', async () => {
+    const { SERVER_SCRIPT } = await import('../vision/window/windows');
+    expect(SERVER_SCRIPT).toContain('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager');
+    expect(SERVER_SCRIPT).toContain('$base\\NonPackaged');
   });
 });

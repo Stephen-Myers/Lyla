@@ -18,6 +18,8 @@ export interface MicEntry {
 export interface WindowInspector {
   readonly id: string;
   getForegroundWindow(): Promise<ForegroundWindow | null>;
+  /** Apps in Windows' microphone privacy record; null when unavailable. */
+  getMicrophoneUsers?(): Promise<MicEntry[] | null>;
   /** Release background resources such as helper processes. */
   dispose?(): void;
 }

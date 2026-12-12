@@ -1,12 +1,12 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import type { ForegroundWindow, WindowInspector } from './inspector';
+import type { ForegroundWindow, MicEntry, WindowInspector } from './inspector';
 
 /**
  * One PowerShell process stays running and answers each request with one line
  * of JSON. Starting PowerShell and compiling the user32 bindings took most of a
  * second, and used to happen on every lookup (twice per screen capture).
  */
-const SERVER_SCRIPT = `
+export const SERVER_SCRIPT = `
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type @"
 using System;
@@ -48,10 +48,28 @@ function Get-LylaForeground {
   }
   return ($payload | ConvertTo-Json -Compress)
 }
+# Apps that used the microphone; LastUsedTimeStop is 0 while one still has it open.
+function Get-LylaMic {
+  $base = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone'
+  $items = @()
+  foreach ($root in @($base, "$base\\NonPackaged")) {
+    Get-ChildItem -Path $root -ErrorAction SilentlyContinue | ForEach-Object {
+      $p = Get-ItemProperty -Path $_.PSPath -ErrorAction SilentlyContinue
+      if ($p -and $null -ne $p.LastUsedTimeStart) {
+        $items += @{ app = $_.PSChildName; start = [int64]$p.LastUsedTimeStart; stop = [int64]$p.LastUsedTimeStop }
+      }
+    }
+  }
+  return (ConvertTo-Json -Compress -InputObject @($items))
+}
 while ($true) {
   $line = [Console]::In.ReadLine()
   if ($null -eq $line) { break }
-  try { $out = Get-LylaForeground } catch { $out = '{}' }
+  if ($line -eq 'mic') {
+    try { $out = Get-LylaMic } catch { $out = 'null' }
+  } else {
+    try { $out = Get-LylaForeground } catch { $out = '{}' }
+  }
   [Console]::Out.WriteLine($out)
   [Console]::Out.Flush()
 }
@@ -67,9 +85,17 @@ export class WindowsWindowInspector implements WindowInspector {
   private buffer = '';
   private queue: Promise<unknown> = Promise.resolve();
 
-  getForegroundWindow(): Promise<ForegroundWindow | null> {
+  async getForegroundWindow(): Promise<ForegroundWindow | null> {
+    return parseForegroundWindow(await this.enqueue('fg'));
+  }
+
+  async getMicrophoneUsers(): Promise<MicEntry[] | null> {
+    return parseMicEntries(await this.enqueue('mic'));
+  }
+
+  private enqueue(command: 'fg' | 'mic'): Promise<string | null> {
     // One request at a time: answers come back in order on a single stream.
-    const run = this.queue.then(() => this.request());
+    const run = this.queue.then(() => this.request(command));
     this.queue = run.catch(() => undefined);
     return run;
   }
@@ -82,7 +108,7 @@ export class WindowsWindowInspector implements WindowInspector {
     child?.kill();
   }
 
-  private async request(): Promise<ForegroundWindow | null> {
+  private async request(command: 'fg' | 'mic'): Promise<string | null> {
     let child: ChildProcessWithoutNullStreams;
     try {
       child = this.ensureChild();
@@ -98,11 +124,11 @@ export class WindowsWindowInspector implements WindowInspector {
         clearTimeout(timer);
         resolve(value);
       };
-      child.stdin.write('fg\n', (error) => {
+      child.stdin.write(`${command}\n`, (error) => {
         if (error) this.dispose();
       });
     });
-    return parseForegroundWindow(line);
+    return line;
   }
 
   private ensureChild(): ChildProcessWithoutNullStreams {
@@ -175,6 +201,19 @@ export function parseForegroundWindow(raw: string | null): ForegroundWindow | nu
           }
         : null,
     };
+  } catch {
+    return null;
+  }
+}
+
+export function parseMicEntries(raw: string | null): MicEntry[] | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return null;
+    return parsed
+      .filter((e): e is Record<string, unknown> => Boolean(e) && typeof e === 'object')
+      .map((e) => ({ app: String(e.app ?? ''), start: Number(e.start) || 0, stop: Number(e.stop) || 0 }));
   } catch {
     return null;
   }
