@@ -187,7 +187,7 @@ A setting controls how much freedom she gets: *auto-save everything*, or *auto-s
 3. Hands-free comes later: voice activity detection (Silero VAD), then a wake word (openWakeWord).
 4. Optional local TTS (Piper, Kokoro) for privacy and $0 per word.
 
-**Status (Phase 4, 2026-12-12):** push-to-talk, sentence-by-sentence speech, barge-in and playback-driven speaking state are built to `docs/superpowers/specs/2026-12-12-voice-design.md`. Alt+Space toggles recording (global shortcuts can't see a key release), Esc cancels, and recording sends on its own after 60 s. Speech-to-text goes to any OpenAI-compatible server (OpenAI by default; a local Whisper server works by changing the address). Hands-free listening (VAD) and the wake word are not built yet.
+**Status (Phase 4, 2026-12-12):** push-to-talk, sentence-by-sentence speech, barge-in and playback-driven speaking state are built to `docs/superpowers/specs/2026-12-12-voice-design.md`. Alt+Space toggles recording (global shortcuts can't see a key release), Esc cancels, and recording sends on its own after 60 s. Speech-to-text goes to any OpenAI-compatible server (OpenAI by default; a local Whisper server works by changing the address). Hands-free listening is built to `docs/superpowers/specs/2026-12-12-hands-free-design.md`: a local loudness gate (headset use) opens and closes recordings, toggled in Settings or with Alt+Shift+Space. The wake word is not built yet.
 
 ### Proactive engine: "talks to me about what's on screen, or random stuff"
 
