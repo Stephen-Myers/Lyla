@@ -78,6 +78,13 @@ export function useMicrophone() {
               durationMs: Date.now() - rec.startedAt,
             });
           };
+          // An unplugged mic ends its track but leaves the recorder running; stop it so onstop reports it.
+          // (Our own track.stop() calls don't fire 'ended'.)
+          for (const track of stream.getAudioTracks()) {
+            track.addEventListener('ended', () => {
+              if (recorder.state !== 'inactive') recorder.stop();
+            });
+          }
           rec.startedAt = Date.now();
           recorder.start();
         })

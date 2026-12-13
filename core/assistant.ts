@@ -636,6 +636,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     if (!checked.ok || !this.stt) {
       this.setState('idle');
       if (!checked.ok && checked.reason === 'too-short') return;
+      if (!checked.ok) logger.warn('voice', 'Recording failed', checked.message);
       this.notice(`I couldn't hear that: ${checked.ok ? 'speech-to-text is not set up' : checked.message}`);
       return;
     }
