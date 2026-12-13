@@ -14,6 +14,7 @@ import {
   type SpeechToTextProvider,
 } from '../ai/speech/stt';
 import { SentenceSplitter } from '../ai/speech/sentences';
+import { createSpeechGate, thresholdDb } from '../ai/speech/gate';
 import { createPushToTalk, MAX_LISTEN_MS } from '../electron/main/pushToTalk';
 
 describe('speech-to-text key', () => {
@@ -435,5 +436,40 @@ describe('review fixes', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('speech gate', () => {
+  const feed = (gate: ReturnType<typeof createSpeechGate>, from: number, to: number, db: number) => {
+    const out: string[] = [];
+    for (let t = from; t < to; t += 50) {
+      const e = gate.push(db, -45, t);
+      if (e) out.push(`${e}@${t}`);
+    }
+    return out;
+  };
+  it('maps sensitivity to a threshold', () => {
+    expect(thresholdDb(0)).toBe(-30);
+    expect(thresholdDb(1)).toBe(-60);
+    expect(thresholdDb(2)).toBe(-60);
+  });
+  it('starts after 150 ms of sound and ends after 800 ms of silence', () => {
+    const g = createSpeechGate();
+    expect(feed(g, 0, 1000, -20)).toEqual(['start@150']);
+    expect(feed(g, 1000, 2000, -70)).toEqual(['end@1800']);
+  });
+  it('ignores a blip shorter than the start delay', () => {
+    const g = createSpeechGate();
+    expect([...feed(g, 0, 100, -20), ...feed(g, 100, 2000, -70)]).toEqual([]);
+  });
+  it('drops speech shorter than 500 ms', () => {
+    const g = createSpeechGate();
+    expect([...feed(g, 0, 400, -20), ...feed(g, 400, 1500, -70)]).toEqual(['start@150', 'drop@1200']);
+  });
+  it('ends at the 60 s cap under constant noise, then waits for silence before starting again', () => {
+    const g = createSpeechGate();
+    expect(feed(g, 0, 61_000, -20)).toEqual(['start@150', 'end@60150']);
+    expect(feed(g, 61_000, 61_100, -70)).toEqual([]);
+    expect(feed(g, 61_100, 61_400, -20)).toEqual(['start@61250']);
   });
 });
