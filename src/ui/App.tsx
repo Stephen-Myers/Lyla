@@ -34,6 +34,7 @@ const emptySnapshot: AssistantSnapshot = {
   vision: null,
   activeTaskIds: [],
   listening: false,
+  handsFree: null,
   online: true,
 };
 

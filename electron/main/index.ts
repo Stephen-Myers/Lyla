@@ -446,6 +446,11 @@ function registerIpc(): void {
     pushToTalk?.reset();
     return assistant?.hear(clip);
   });
+  ipcMain.on(IPC.VOICE_SPEECH, (_event, what: unknown) => {
+    if (what === 'start') {
+      if (assistant?.getSnapshot().state !== 'listening') assistant?.startListening();
+    } else if (what === 'drop') assistant?.cancelListening();
+  });
   ipcMain.on(IPC.PLAYBACK_IDLE, () => assistant?.playbackIdle());
 
   ipcMain.handle(IPC.RUN_COMMAND, async (_event, command: string) => {
@@ -528,6 +533,19 @@ app.whenReady().then(() => {
     globalShortcut.register(config.voice.hotkey || 'Alt+Space', () => talk.press());
   } catch (error) {
     logger.warn('hotkey', 'Failed to register hotkey', error);
+  }
+  const handsFreeKey = config.voice.handsFreeHotkey || 'Alt+Shift+Space';
+  const toggleHandsFree = () =>
+    assistant?.toggleHandsFree((on) => {
+      const voice = (assistant?.getConfig() ?? loadConfig()).voice;
+      applyConfig({ voice: { ...voice, alwaysListening: on } });
+    });
+  try {
+    if (!globalShortcut.register(handsFreeKey, toggleHandsFree)) {
+      logger.warn('hotkey', 'Could not register the hands-free hotkey', handsFreeKey);
+    }
+  } catch (error) {
+    logger.warn('hotkey', 'Invalid hands-free hotkey', error);
   }
 
   app.on('activate', () => {

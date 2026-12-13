@@ -40,6 +40,8 @@ export interface VoiceConfig {
   pushToTalk: boolean;
   sensitivity: number;
   hotkey: string;
+  /** Toggles hands-free listening (alwaysListening). */
+  handsFreeHotkey: string;
   ttsProvider: 'edge' | 'openai' | 'elevenlabs' | 'local' | 'none';
   /** 'openai' means any OpenAI-compatible transcription server. */
   sttProvider: 'openai' | 'none';
@@ -318,6 +320,8 @@ export interface AssistantSnapshot {
   vision: VisionSnapshot | null;
   activeTaskIds: string[];
   listening: boolean;
+  /** Set while hands-free listening is on and speech-to-text works: the main window keeps the mic open. */
+  handsFree: { deviceId: string | null; sensitivity: number } | null;
   online: boolean;
 }
 
@@ -385,6 +389,7 @@ export const IPC = {
   VOICE_LISTEN: 'lyla:voice-listen',
   /** Main window → main: the recorded clip (or the recorder's error). */
   VOICE_CLIP: 'lyla:voice-clip',
+  VOICE_SPEECH: 'lyla:voice-speech',
   /** Main window → main: every queued clip has finished playing. */
   PLAYBACK_IDLE: 'lyla:playback-idle',
 } as const;

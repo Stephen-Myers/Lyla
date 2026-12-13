@@ -36,6 +36,8 @@ export interface LylaBridge {
   /** Main window only: start, stop or cancel recording. */
   onVoiceListen: (cb: (command: ListenCommand) => void) => () => void;
   voiceClip: (clip: VoiceClip) => Promise<void>;
+  /** Hands-free: speech started (interrupt her) or was too short to send. */
+  voiceSpeech: (event: 'start' | 'drop') => void;
   /** Every queued clip has finished playing. */
   playbackIdle: () => void;
   getPluginSnapshot: (id: string) => Promise<unknown>;
@@ -122,6 +124,7 @@ const bridge: LylaBridge = {
     return () => ipcRenderer.removeListener(IPC.VOICE_LISTEN, listener);
   },
   voiceClip: (clip) => ipcRenderer.invoke(IPC.VOICE_CLIP, clip),
+  voiceSpeech: (event) => ipcRenderer.send(IPC.VOICE_SPEECH, event),
   playbackIdle: () => ipcRenderer.send(IPC.PLAYBACK_IDLE),
   getPluginSnapshot: (id) => ipcRenderer.invoke(IPC.GET_PLUGIN_SNAPSHOT, id),
   pluginAction: (id, action, args) => ipcRenderer.invoke(IPC.PLUGIN_ACTION, id, action, args ?? {}),

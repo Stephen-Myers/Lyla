@@ -25,6 +25,7 @@ export const DEFAULT_CONFIG: LylaConfig = {
     pushToTalk: true,
     sensitivity: 0.55,
     hotkey: 'Alt+Space',
+    handsFreeHotkey: 'Alt+Shift+Space',
     ttsProvider: 'none',
     sttProvider: 'none',
     sttBaseUrl: 'https://api.openai.com/v1',

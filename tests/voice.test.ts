@@ -473,3 +473,48 @@ describe('speech gate', () => {
     expect(feed(g, 61_100, 61_400, -20)).toEqual(['start@61250']);
   });
 });
+
+describe('hands-free', () => {
+  const make = () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lyla-hf-'));
+    return new LylaAssistant(structuredClone(DEFAULT_CONFIG), { memoryPath: path.join(dir, 'mem.json') });
+  };
+  const withVoice = (a: LylaAssistant, voice: Partial<typeof DEFAULT_CONFIG.voice>) =>
+    a.setConfig({ ...a.getConfig(), voice: { ...a.getConfig().voice, ...voice } });
+
+  it('defaults the toggle hotkey', () => {
+    expect(mergeConfig({}).voice.handsFreeHotkey).toBe('Alt+Shift+Space');
+  });
+
+  it('is in the snapshot only while on and speech-to-text works', () => {
+    const a = make();
+    expect(a.getSnapshot().handsFree).toBeNull();
+    withVoice(a, { alwaysListening: true, sttProvider: 'openai' });
+    expect(a.getSnapshot().handsFree).toEqual({ deviceId: null, sensitivity: 0.55 });
+    withVoice(a, { sttProvider: 'none' });
+    expect(a.getSnapshot().handsFree).toBeNull();
+  });
+
+  it('toggles through the saver and says so', () => {
+    const a = make();
+    withVoice(a, { sttProvider: 'openai' });
+    const save = vi.fn();
+    a.toggleHandsFree(save);
+    expect(save).toHaveBeenCalledWith(true);
+    expect(a.getSnapshot().messages.at(-1)?.content).toBe('Hands-free listening is on.');
+    withVoice(a, { alwaysListening: true });
+    a.toggleHandsFree(save);
+    expect(save).toHaveBeenLastCalledWith(false);
+    expect(a.getSnapshot().messages.at(-1)?.content).toBe('Hands-free listening is off.');
+  });
+
+  it("explains instead of turning on when speech-to-text is off", () => {
+    const a = make();
+    const save = vi.fn();
+    a.toggleHandsFree(save);
+    expect(save).not.toHaveBeenCalled();
+    expect(a.getSnapshot().messages.at(-1)?.content).toBe(
+      'Speech-to-text is off — turn it on in Settings → Speech to text.',
+    );
+  });
+});

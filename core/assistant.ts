@@ -413,6 +413,10 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       vision: this.screens.getSnapshot(),
       activeTaskIds: [],
       listening: this.state === 'listening',
+      handsFree:
+        this.config.voice.alwaysListening && this.canListen()
+          ? { deviceId: this.config.voice.microphoneDeviceId, sensitivity: this.config.voice.sensitivity }
+          : null,
       online: true,
     };
   }
@@ -624,6 +628,17 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   startListening(): void {
     this.abortActive('Interrupted');
     this.setState('listening');
+  }
+
+  /** The hands-free hotkey: `save` stores the new setting (the main process owns saving config). */
+  toggleHandsFree(save: (on: boolean) => void): void {
+    const on = !this.config.voice.alwaysListening;
+    if (on && !this.canListen()) {
+      this.notice('Speech-to-text is off — turn it on in Settings → Speech to text.');
+      return;
+    }
+    save(on);
+    this.notice(`Hands-free listening is ${on ? 'on' : 'off'}.`);
   }
 
   cancelListening(): void {
