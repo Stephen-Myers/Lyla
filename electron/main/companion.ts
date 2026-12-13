@@ -63,6 +63,8 @@ export function startCompanion(deps: CompanionDeps): Companion {
     ...place(),
     title: 'LYLA overlay',
     frame: false,
+    // Without this, Windows can draw a title bar on the frameless overlay.
+    thickFrame: false,
     transparent: true,
     backgroundColor: '#00000000',
     resizable: false,
@@ -72,6 +74,8 @@ export function startCompanion(deps: CompanionDeps): Companion {
     skipTaskbar: true,
     alwaysOnTop: true,
     hasShadow: false,
+    // Never the active window unless typing: Windows draws a title bar on it after it was active.
+    focusable: false,
     show: false,
     webPreferences: { preload: deps.preload, contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
@@ -111,6 +115,11 @@ export function startCompanion(deps: CompanionDeps): Companion {
   const onInteractive = (e: IpcMainEvent, on: unknown) => {
     if (fromOverlay(e) && typeof on === 'boolean') overlay.setIgnoreMouseEvents(!on, { forward: true });
   };
+  const onTyping = (e: IpcMainEvent, on: unknown) => {
+    if (!fromOverlay(e) || typeof on !== 'boolean') return;
+    overlay.setFocusable(on);
+    if (on) overlay.focus();
+  };
   const onDrag = (e: IpcMainEvent, dx: unknown, dy: unknown) => {
     if (!fromOverlay(e) || typeof dx !== 'number' || typeof dy !== 'number') return;
     if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
@@ -126,6 +135,7 @@ export function startCompanion(deps: CompanionDeps): Companion {
     if (fromOverlay(e)) deps.showMain();
   };
   ipcMain.on(IPC.OVERLAY_INTERACTIVE, onInteractive);
+  ipcMain.on(IPC.OVERLAY_TYPING, onTyping);
   ipcMain.on(IPC.OVERLAY_DRAG, onDrag);
   ipcMain.on(IPC.OVERLAY_DRAG_END, onDragEnd);
   ipcMain.on(IPC.SHOW_MAIN, onShowMain);
@@ -276,6 +286,7 @@ export function startCompanion(deps: CompanionDeps): Companion {
       screen.off('display-removed', replace);
       screen.off('display-metrics-changed', replace);
       ipcMain.off(IPC.OVERLAY_INTERACTIVE, onInteractive);
+      ipcMain.off(IPC.OVERLAY_TYPING, onTyping);
       ipcMain.off(IPC.OVERLAY_DRAG, onDrag);
       ipcMain.off(IPC.OVERLAY_DRAG_END, onDragEnd);
       ipcMain.off(IPC.SHOW_MAIN, onShowMain);

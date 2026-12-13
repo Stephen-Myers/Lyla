@@ -521,6 +521,8 @@ app.whenReady().then(() => {
     },
   });
   pushToTalk = talk;
+  // Clicking her orb on the overlay talks, like the talk key; it opens the window only if speech-to-text is off.
+  ipcMain.on(IPC.TALK_PRESS, () => talk.press());
 
   try {
     globalShortcut.register(config.voice.hotkey || 'Alt+Space', () => talk.press());

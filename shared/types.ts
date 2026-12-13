@@ -376,9 +376,11 @@ export const IPC = {
   SET_PLUGIN_ENABLED: 'lyla:set-plugin-enabled',
   PLUGINS_CHANGED: 'lyla:plugins-changed',
   OVERLAY_INTERACTIVE: 'lyla:overlay-interactive',
+  OVERLAY_TYPING: 'lyla:overlay-typing',
   OVERLAY_DRAG: 'lyla:overlay-drag',
   OVERLAY_DRAG_END: 'lyla:overlay-drag-end',
   SHOW_MAIN: 'lyla:show-main',
+  TALK_PRESS: 'lyla:talk-press',
   /** Main → main window: start, stop or cancel recording. */
   VOICE_LISTEN: 'lyla:voice-listen',
   /** Main window → main: the recorded clip (or the recorder's error). */

@@ -52,9 +52,13 @@ export interface LylaBridge {
   clearStorage: (id: string) => Promise<StorageUsage[]>;
   /** Overlay only: let clicks through (false) or catch them (true). */
   overlayInteractive: (on: boolean) => void;
+  /** The overlay takes keyboard focus only while its text box is in use. */
+  overlayTyping: (on: boolean) => void;
   overlayDrag: (dx: number, dy: number) => void;
   overlayDragEnd: () => void;
   showMain: () => void;
+  /** Same as the talk key: start or send a recording. */
+  talkPress: () => void;
 }
 
 export interface PluginInstallResult {
@@ -140,9 +144,11 @@ const bridge: LylaBridge = {
   },
   clearStorage: (id) => ipcRenderer.invoke(IPC.CLEAR_STORAGE, id),
   overlayInteractive: (on) => ipcRenderer.send(IPC.OVERLAY_INTERACTIVE, on),
+  overlayTyping: (on) => ipcRenderer.send(IPC.OVERLAY_TYPING, on),
   overlayDrag: (dx, dy) => ipcRenderer.send(IPC.OVERLAY_DRAG, dx, dy),
   overlayDragEnd: () => ipcRenderer.send(IPC.OVERLAY_DRAG_END),
   showMain: () => ipcRenderer.send(IPC.SHOW_MAIN),
+  talkPress: () => ipcRenderer.send(IPC.TALK_PRESS),
   onPluginsChanged: (cb) => {
     const listener = (_event: IpcRendererEvent, plugins: PluginInfo[]) => cb(plugins);
     ipcRenderer.on(IPC.PLUGINS_CHANGED, listener);

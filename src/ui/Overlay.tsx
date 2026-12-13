@@ -111,8 +111,17 @@ export function Overlay() {
           placeholder="Talk to LYLA…"
           aria-label="Message LYLA"
           onChange={(e) => setText(e.target.value)}
+          onPointerDown={(e) => {
+            const input = e.currentTarget;
+            window.lyla?.overlayTyping(true);
+            // The click landed before the window could take focus; focus once it can.
+            setTimeout(() => input.focus(), 50);
+          }}
           onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          onBlur={() => {
+            setFocused(false);
+            window.lyla?.overlayTyping(false);
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && text.trim()) {
               void window.lyla?.sendMessage(text.trim());
@@ -127,7 +136,7 @@ export function Overlay() {
       <div
         className="overlay-orb"
         data-hit
-        title="Drag to move · click to open LYLA"
+        title="Drag to move · click to talk"
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
           drag.current = { x: e.screenX, y: e.screenY, moved: 0 };
@@ -147,7 +156,7 @@ export function Overlay() {
           const d = drag.current;
           drag.current = null;
           if (!d) return;
-          if (d.moved < DRAG_THRESHOLD_PX) window.lyla?.showMain();
+          if (d.moved < DRAG_THRESHOLD_PX) window.lyla?.talkPress();
           else window.lyla?.overlayDragEnd();
         }}
         // Capture can be lost without a pointerup; a stuck drag would keep the window catching clicks.
