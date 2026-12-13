@@ -18,6 +18,7 @@ import { VisionPanel } from './components/VisionPanel';
 import { PluginBoundary, usePlugins } from './plugins';
 import { useVoicePlayback } from './hooks/useVoicePlayback';
 import { useMicrophone } from './hooks/useMicrophone';
+import { useHandsFree } from './hooks/useHandsFree';
 
 // Each panel re-renders only when its own props change, not on every snapshot.
 const Avatar = memo(HoloAvatar);
@@ -53,6 +54,7 @@ export function App() {
   const inputRef = useRef<HTMLInputElement>(null);
   useVoicePlayback();
   useMicrophone();
+  useHandsFree(snapshot.handsFree);
 
   useEffect(() => {
     const api = window.lyla;

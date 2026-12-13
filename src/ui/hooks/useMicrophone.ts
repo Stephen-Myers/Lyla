@@ -9,9 +9,9 @@ interface Recording {
   ended: 'stop' | 'cancel' | null;
 }
 
-const closeMic = (stream: MediaStream) => stream.getTracks().forEach((track) => track.stop());
+export const closeMic = (stream: MediaStream) => stream.getTracks().forEach((track) => track.stop());
 
-async function openMic(deviceId: string | null): Promise<MediaStream> {
+export async function openMic(deviceId: string | null): Promise<MediaStream> {
   if (deviceId) {
     try {
       return await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: deviceId } } });

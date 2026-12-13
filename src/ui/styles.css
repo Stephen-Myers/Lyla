@@ -928,6 +928,12 @@ html.overlay #root {
   user-select: none;
 }
 
+.overlay-orb.hands-free .holo-avatar {
+  /* The mic is open: a faint ring says so. */
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(0, 229, 255, 0.35), 0 0 12px rgba(0, 229, 255, 0.25);
+}
+
 .overlay-orb:active {
   cursor: grabbing;
 }

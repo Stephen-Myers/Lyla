@@ -12,6 +12,7 @@ const HOVER_LINGER_MS = 600;
 /** The always-on-top companion: orb, speech bubble, and a quick input. */
 export function Overlay() {
   const [state, setState] = useState<AssistantState>('idle');
+  const [handsFree, setHandsFree] = useState(false);
   const [bubble, setBubble] = useState<ChatMessage | null>(null);
   const [fading, setFading] = useState(false);
   const [hover, setHover] = useState(false);
@@ -35,11 +36,13 @@ export function Overlay() {
     };
     void api.getSnapshot().then((s) => {
       if (s) setState(s.state);
+      setHandsFree(Boolean(s?.handsFree));
       onMessages(s?.messages ?? []);
     });
     const unsubs = [
       api.onSnapshot((s) => {
         setState(s.state);
+        setHandsFree(Boolean(s.handsFree));
         onMessages(s.messages);
       }),
       api.onState(setState),
@@ -134,7 +137,7 @@ export function Overlay() {
         />
       )}
       <div
-        className="overlay-orb"
+        className={`overlay-orb${handsFree ? ' hands-free' : ''}`}
         data-hit
         title="Drag to move · click to talk"
         onPointerDown={(e) => {

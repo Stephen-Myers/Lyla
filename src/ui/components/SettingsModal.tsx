@@ -394,6 +394,34 @@ export function SettingsModal({
             </select>
           </div>
 
+          <div className="field">
+            <label>
+              <input
+                type="checkbox"
+                checked={draft.voice.alwaysListening}
+                onChange={(e) => setVoice({ alwaysListening: e.target.checked })}
+              />{' '}
+              Hands-free listening
+            </label>
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
+              Talk without pressing anything; meant for a headset. {draft.voice.handsFreeHotkey} turns it on or off. Nothing is
+              sent until it hears speech.
+            </span>
+          </div>
+
+          <div className="field">
+            <label>Sensitivity ({Math.round(draft.voice.sensitivity * 100)}%)</label>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={draft.voice.sensitivity}
+              onChange={(e) => setVoice({ sensitivity: Number(e.target.value) })}
+            />
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>Higher hears quieter speech, and more background noise.</span>
+          </div>
+
           <h2 style={{ marginTop: '0.5rem' }}>Vision</h2>
 
           <div className="field">
