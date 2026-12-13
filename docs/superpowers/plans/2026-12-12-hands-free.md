@@ -70,7 +70,7 @@ describe('speech gate', () => {
 });
 ```
 
-Speech length = time from the first loud reading of the segment to the last loud reading; `drop` replaces `end` when that is under `minSpeechMs`. After a cap `end`, the gate stays closed until a silent reading.
+Timing rules the tests pin: `start` fires when `now - firstLoudReading >= startMs`; silence is measured from the first quiet reading after speech; the cap is measured from `start`. Speech length = time from the first loud reading of the segment to the last loud reading; `drop` replaces `end` when that is under `minSpeechMs`. After a cap `end`, the gate stays closed until a silent reading.
 
 - [ ] **Step 2: Run** `npx vitest run tests/voice.test.ts -t "speech gate"` — Expected: FAIL (module missing).
 - [ ] **Step 3: Implement `ai/speech/gate.ts`** as described by the interface.
