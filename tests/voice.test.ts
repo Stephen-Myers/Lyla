@@ -15,6 +15,7 @@ import {
 } from '../ai/speech/stt';
 import { SentenceSplitter } from '../ai/speech/sentences';
 import { createSpeechGate, thresholdDb } from '../ai/speech/gate';
+import { createHandsFree } from '../ai/speech/handsFree';
 import { createPushToTalk, MAX_LISTEN_MS } from '../electron/main/pushToTalk';
 
 describe('speech-to-text key', () => {
@@ -453,24 +454,116 @@ describe('speech gate', () => {
     expect(thresholdDb(1)).toBe(-60);
     expect(thresholdDb(2)).toBe(-60);
   });
-  it('starts after 150 ms of sound and ends after 800 ms of silence', () => {
+  it('opens on the first sound, confirms speech at 500 ms, ends after 800 ms of silence', () => {
     const g = createSpeechGate();
-    expect(feed(g, 0, 1000, -20)).toEqual(['start@150']);
+    expect(feed(g, 0, 1000, -20)).toEqual(['open@0', 'start@500']);
     expect(feed(g, 1000, 2000, -70)).toEqual(['end@1800']);
   });
-  it('ignores a blip shorter than the start delay', () => {
+  it('drops a blip or a cough without ever confirming speech', () => {
     const g = createSpeechGate();
-    expect([...feed(g, 0, 100, -20), ...feed(g, 100, 2000, -70)]).toEqual([]);
+    expect([...feed(g, 0, 100, -20), ...feed(g, 100, 2000, -70)]).toEqual(['open@0', 'drop@900']);
+    const h = createSpeechGate();
+    expect([...feed(h, 0, 400, -20), ...feed(h, 400, 1500, -70)]).toEqual(['open@0', 'drop@1200']);
   });
-  it('drops speech shorter than 500 ms', () => {
+  it('ends at the 60 s cap under constant noise, then waits for silence before opening again', () => {
     const g = createSpeechGate();
-    expect([...feed(g, 0, 400, -20), ...feed(g, 400, 1500, -70)]).toEqual(['start@150', 'drop@1200']);
-  });
-  it('ends at the 60 s cap under constant noise, then waits for silence before starting again', () => {
-    const g = createSpeechGate();
-    expect(feed(g, 0, 61_000, -20)).toEqual(['start@150', 'end@60150']);
+    expect(feed(g, 0, 61_000, -20)).toEqual(['open@0', 'start@500', 'end@60000']);
     expect(feed(g, 61_000, 61_100, -70)).toEqual([]);
-    expect(feed(g, 61_100, 61_400, -20)).toEqual(['start@61250']);
+    expect(feed(g, 61_100, 61_700, -20)).toEqual(['open@61100', 'start@61600']);
+  });
+});
+
+describe('hands-free recording', () => {
+  class FakeRecorder {
+    state = 'inactive';
+    mimeType = 'audio/webm';
+    ondataavailable: ((e: { data: Blob }) => void) | null = null;
+    onstop: (() => void) | null = null;
+    start() {
+      this.state = 'recording';
+    }
+    // Like MediaRecorder without a timeslice: all audio arrives in one event after stop().
+    stop() {
+      this.state = 'inactive';
+      this.ondataavailable?.({ data: new Blob([new Uint8Array(2000)]) });
+      this.onstop?.();
+    }
+  }
+  const make = () => {
+    const recorders: FakeRecorder[] = [];
+    let now = 0;
+    const deps = {
+      makeRecorder: () => {
+        const r = new FakeRecorder();
+        recorders.push(r);
+        return r;
+      },
+      speechStart: vi.fn(),
+      speechDrop: vi.fn(),
+      sendClip: vi.fn(),
+      now: () => now,
+    };
+    const hf = createHandsFree(deps);
+    const feed = (to: number, db: number) => {
+      for (; now < to; now += 50) hf.level(db, -45);
+    };
+    return { deps, hf, feed, recorders };
+  };
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  it('sends the audio recorded for an utterance, tagged as hands-free', async () => {
+    const { deps, feed } = make();
+    feed(1000, -20);
+    feed(2000, -70);
+    await flush();
+    expect(deps.speechStart).toHaveBeenCalledTimes(1);
+    const clip = deps.sendClip.mock.calls[0][0];
+    expect(clip.bytes.length).toBe(2000);
+    expect(clip.source).toBe('hands-free');
+  });
+
+  it('never interrupts her or sends anything for a cough', async () => {
+    const { deps, feed } = make();
+    feed(300, -20);
+    feed(1500, -70);
+    await flush();
+    expect(deps.speechStart).not.toHaveBeenCalled();
+    expect(deps.speechDrop).not.toHaveBeenCalled();
+    expect(deps.sendClip).not.toHaveBeenCalled();
+  });
+
+  it('gives way to push-to-talk and resumes after', async () => {
+    const { deps, hf, feed } = make();
+    feed(800, -20);
+    hf.pause(true);
+    feed(3000, -70);
+    feed(4000, -20);
+    await flush();
+    expect(deps.sendClip).not.toHaveBeenCalled();
+    hf.pause(false);
+    feed(5000, -20);
+    feed(6000, -70);
+    await flush();
+    expect(deps.sendClip).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts paused when push-to-talk is already recording', () => {
+    const recorders: unknown[] = [];
+    const hf = createHandsFree(
+      { makeRecorder: () => (recorders.push(1), new FakeRecorder()), speechStart: vi.fn(), speechDrop: vi.fn(), sendClip: vi.fn(), now: () => 0 },
+      true,
+    );
+    hf.level(-20, -45);
+    expect(recorders).toHaveLength(0);
+  });
+
+  it('turning off mid-utterance discards it and takes her out of listening', async () => {
+    const { deps, hf, feed } = make();
+    feed(800, -20);
+    hf.dispose();
+    await flush();
+    expect(deps.sendClip).not.toHaveBeenCalled();
+    expect(deps.speechDrop).toHaveBeenCalledTimes(1);
   });
 });
 

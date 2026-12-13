@@ -9,6 +9,20 @@ interface Recording {
   ended: 'stop' | 'cancel' | null;
 }
 
+/** Whether push-to-talk is recording, for hands-free to stand aside. */
+let pttActive = false;
+const pttListeners = new Set<(on: boolean) => void>();
+const setPtt = (on: boolean) => {
+  if (on === pttActive) return;
+  pttActive = on;
+  pttListeners.forEach((cb) => cb(on));
+};
+export const isPushToTalkActive = () => pttActive;
+export function onPushToTalk(cb: (on: boolean) => void): () => void {
+  pttListeners.add(cb);
+  return () => pttListeners.delete(cb);
+}
+
 export const closeMic = (stream: MediaStream) => stream.getTracks().forEach((track) => track.stop());
 
 export async function openMic(deviceId: string | null): Promise<MediaStream> {
@@ -34,6 +48,7 @@ export function useMicrophone() {
     const end = (how: 'stop' | 'cancel') => {
       if (!current) return;
       current.ended = how;
+      setPtt(false);
       if (current.recorder && current.recorder.state !== 'inactive') current.recorder.stop();
       current = null;
     };
@@ -42,6 +57,7 @@ export function useMicrophone() {
       end('cancel');
       const rec: Recording = { recorder: null, chunks: [], startedAt: 0, ended: null };
       current = rec;
+      setPtt(true);
       openMic(deviceId)
         .then((stream) => {
           if (rec.ended) {
@@ -66,6 +82,7 @@ export function useMicrophone() {
             if (rec.ended === null) {
               // Stopped on its own, e.g. the headset was unplugged.
               if (current === rec) current = null;
+              setPtt(false);
               void api.voiceClip({ error: 'the microphone stopped' });
               return;
             }
@@ -89,6 +106,8 @@ export function useMicrophone() {
           recorder.start();
         })
         .catch((error: unknown) => {
+          if (current === rec) current = null;
+          setPtt(false);
           if (rec.ended === 'cancel') return;
           void api.voiceClip({ error: error instanceof Error ? error.message : String(error) });
         });

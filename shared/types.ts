@@ -394,7 +394,11 @@ export const IPC = {
   PLAYBACK_IDLE: 'lyla:playback-idle',
 } as const;
 
-export type VoiceClip = { bytes: Uint8Array; mimeType: string; durationMs: number } | { error: string };
+/** `source: 'hands-free'` marks clips push-to-talk didn't ask for, so they don't end a push-to-talk recording. */
+export type VoiceClip = (
+  | { bytes: Uint8Array; mimeType: string; durationMs: number }
+  | { error: string }
+) & { source?: 'hands-free' };
 
 export type ListenCommand =
   | { action: 'start'; deviceId: string | null }

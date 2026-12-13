@@ -1,7 +1,8 @@
-import { useEffect } from 'react';
-import type { AssistantSnapshot, ListenCommand } from '@shared/types';
-import { createSpeechGate, thresholdDb } from '../../../ai/speech/gate';
-import { closeMic, openMic } from './useMicrophone';
+import { useEffect, useState } from 'react';
+import type { AssistantSnapshot } from '@shared/types';
+import { thresholdDb } from '../../../ai/speech/gate';
+import { createHandsFree, type RecorderLike } from '../../../ai/speech/handsFree';
+import { closeMic, isPushToTalkActive, onPushToTalk, openMic } from './useMicrophone';
 
 const READ_MS = 50;
 
@@ -13,105 +14,87 @@ export function useHandsFree(handsFree: AssistantSnapshot['handsFree']) {
   const deviceId = handsFree?.deviceId ?? null;
   const sensitivity = handsFree?.sensitivity;
   const on = handsFree !== null;
+  // Bumped when the mic goes away or devices change, to reopen it.
+  const [epoch, setEpoch] = useState(0);
 
   useEffect(() => {
     const api = window.lyla;
     if (!on || !api) return;
     let stopped = false;
-    let paused = false; // push-to-talk is recording
     let stream: MediaStream | null = null;
     let audio: AudioContext | null = null;
     let timer: ReturnType<typeof setInterval> | undefined;
-    let recorder: MediaRecorder | null = null;
-    let chunks: Blob[] = [];
-    let startedAt = 0;
-    const gate = createSpeechGate();
+    let dead = false;
     const threshold = thresholdDb(sensitivity ?? 0.55);
 
-    /** Stops the current recording; `send` decides whether its audio goes to LYLA. */
-    const finish = (send: boolean) => {
-      const rec = recorder;
-      recorder = null;
-      if (!rec || rec.state === 'inactive') return;
-      const taken = chunks;
-      chunks = [];
-      const durationMs = Date.now() - startedAt;
-      rec.onstop = async () => {
-        if (!send) return;
-        const mimeType = rec.mimeType || 'audio/webm';
-        const blob = new Blob(taken, { type: mimeType });
-        void api.voiceClip({ bytes: new Uint8Array(await blob.arrayBuffer()), mimeType, durationMs });
-      };
-      rec.stop();
-    };
+    const hf = createHandsFree(
+      {
+        makeRecorder: () => {
+          if (!stream) return null;
+          try {
+            // MediaRecorder's event types are wider than the fake the tests use.
+            return new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' }) as unknown as RecorderLike;
+          } catch {
+            return null;
+          }
+        },
+        speechStart: () => api.voiceSpeech('start'),
+        speechDrop: () => api.voiceSpeech('drop'),
+        sendClip: (clip) => void api.voiceClip(clip),
+        now: () => Date.now(),
+      },
+      isPushToTalkActive(),
+    );
+    const offPtt = onPushToTalk((active) => hf.pause(active));
 
-    const begin = (s: MediaStream) => {
-      try {
-        recorder = new MediaRecorder(s, { mimeType: 'audio/webm;codecs=opus' });
-      } catch {
-        recorder = null;
-        return;
-      }
-      chunks = [];
-      recorder.ondataavailable = (e) => {
-        if (e.data.size) chunks.push(e.data);
-      };
-      startedAt = Date.now();
-      recorder.start();
-      api.voiceSpeech('start');
+    const reopen = () => {
+      if (!stopped) setEpoch((n) => n + 1);
     };
-
-    const offListen = api.onVoiceListen((command: ListenCommand) => {
-      if (command.action === 'start') {
-        // Push-to-talk takes over: drop what hands-free had and wait until it's done.
-        finish(false);
-        gate.reset();
-        paused = true;
-      } else {
-        paused = false;
-        gate.reset();
-      }
-    });
+    // A headset coming back, or Windows switching the default mic: start over on the new one.
+    const onDevices = () => {
+      if (dead || deviceId === null) reopen();
+    };
+    navigator.mediaDevices.addEventListener('devicechange', onDevices);
 
     openMic(deviceId)
       .then((s) => {
         if (stopped) return closeMic(s);
         stream = s;
-        // Ends on its own if the mic disappears; the snapshot turning off closes it otherwise.
+        for (const track of s.getAudioTracks()) {
+          track.addEventListener('ended', () => {
+            dead = true;
+            hf.dispose();
+            clearInterval(timer);
+            void api.voiceClip({ error: "the microphone stopped; hands-free will pick it up again when it's back", source: 'hands-free' });
+          });
+        }
         audio = new AudioContext();
         const analyser = audio.createAnalyser();
         analyser.fftSize = 1024;
         audio.createMediaStreamSource(s).connect(analyser);
         const samples = new Float32Array(analyser.fftSize);
         timer = setInterval(() => {
-          if (paused) return;
           analyser.getFloatTimeDomainData(samples);
           let sum = 0;
           for (const v of samples) sum += v * v;
           const rms = Math.sqrt(sum / samples.length);
-          const db = rms > 0 ? Math.max(-100, 20 * Math.log10(rms)) : -100;
-          const event = gate.push(db, threshold, Date.now());
-          if (event === 'start') begin(s);
-          else if (event === 'end') finish(true);
-          else if (event === 'drop') {
-            finish(false);
-            api.voiceSpeech('drop');
-          }
+          hf.level(rms > 0 ? Math.max(-100, 20 * Math.log10(rms)) : -100, threshold);
         }, READ_MS);
       })
       .catch((error: unknown) => {
-        if (!stopped) void api.voiceClip({ error: error instanceof Error ? error.message : String(error) });
+        if (stopped) return;
+        dead = true;
+        void api.voiceClip({ error: error instanceof Error ? error.message : String(error), source: 'hands-free' });
       });
 
     return () => {
       stopped = true;
-      offListen();
+      offPtt();
+      navigator.mediaDevices.removeEventListener('devicechange', onDevices);
       clearInterval(timer);
-      const wasRecording = recorder !== null;
-      finish(false);
-      if (wasRecording) api.voiceSpeech('drop');
+      hf.dispose();
       void audio?.close();
       if (stream) closeMic(stream);
     };
-  }, [on, deviceId, sensitivity]);
+  }, [on, deviceId, sensitivity, epoch]);
 }

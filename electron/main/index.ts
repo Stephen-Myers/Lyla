@@ -258,6 +258,11 @@ function retentionRules(userData: string, captureDir: string, keepCaptures: bool
 }
 
 /** Merge a settings change into the saved config and hand it to the assistant. */
+/** Chromium slows timers in hidden windows, which would deafen hands-free while the window is minimized or under a game. */
+function keepListeningWhenHidden(config: LylaConfig): void {
+  mainWindow?.webContents.setBackgroundThrottling(!config.voice.alwaysListening);
+}
+
 function applyConfig(partial: Partial<LylaConfig>): LylaConfig {
   const current = assistant?.getConfig() ?? loadConfig();
   const next = saveConfig({
@@ -283,6 +288,7 @@ function applyConfig(partial: Partial<LylaConfig>): LylaConfig {
     ),
   });
   assistant?.setConfig(next);
+  keepListeningWhenHidden(next);
   return next;
 }
 
@@ -443,7 +449,8 @@ function registerIpc(): void {
 
   ipcMain.handle(IPC.VOICE_CLIP, (_event, clip: unknown) => {
     // A clip can also come unasked (the mic failed or was unplugged): stop waiting for one.
-    pushToTalk?.reset();
+    // Hands-free clips aren't push-to-talk's, so they leave its recording alone.
+    if ((clip as { source?: unknown } | null)?.source !== 'hands-free') pushToTalk?.reset();
     return assistant?.hear(clip);
   });
   ipcMain.on(IPC.VOICE_SPEECH, (_event, what: unknown) => {
@@ -494,6 +501,7 @@ app.whenReady().then(() => {
   assistant.start();
   registerIpc();
   createWindow();
+  keepListeningWhenHidden(assistant.getConfig());
   companion = startCompanion({
     preload: resolvePreloadPath(),
     loadView,
