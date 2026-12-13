@@ -140,4 +140,3 @@ tests/             Automated tests
 - Screen captures used for vision stay in the app user-data folder.
 - There is no always-on microphone. Speech today is playback only.
 
-Do not copy `%APPDATA%/lyla` into this repository.
