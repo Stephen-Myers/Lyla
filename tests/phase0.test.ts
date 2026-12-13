@@ -54,6 +54,108 @@ const toolTurn: LlmMessage[] = [
   { role: 'tool', content: 'It is 3:00 PM.', toolCallId: 'toolu_1', name: 'get_current_time' },
 ];
 
+describe('OpenAI Responses API', () => {
+  const openai = (extra: Partial<LlmConfig> = {}): LlmConfig => ({
+    ...DEFAULT_CONFIG.llm,
+    provider: 'openai',
+    model: 'gpt-6-luna',
+    apiKey: 'k',
+    ...extra,
+  });
+  const tools = [{ name: 'get_current_time', description: 'Time', parameters: { type: 'object', properties: {} } }];
+  const stream = (events: Array<{ type: string } & Record<string, unknown>>) =>
+    events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join('');
+  function capture(body: string) {
+    const calls: Array<{ url: string; body: Record<string, any> }> = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      calls.push({ url, body: JSON.parse(String(init.body)) });
+      return new Response(body, { status: 200 });
+    });
+    return calls;
+  }
+  const output = [
+    { type: 'reasoning', id: 'rs_1', summary: [], encrypted_content: 'opaque' },
+    { type: 'function_call', id: 'fc_1', call_id: 'call_1', name: 'get_current_time', arguments: '{}' },
+  ];
+  const completed = stream([{ type: 'response.completed', response: { output: [] } }]);
+
+  it('sends chat with tools to /responses in the shape reasoning models accept', async () => {
+    const calls = capture(completed);
+    await drain(createLlmProvider(openai()).completeStream({ messages: toolTurn, tools }));
+    expect(calls[0].url).toBe('https://api.openai.com/v1/responses');
+    const body = calls[0].body;
+    expect(body).toMatchObject({ model: 'gpt-6-luna', stream: true, store: false, tool_choice: 'auto' });
+    expect(body.max_output_tokens).toBeGreaterThanOrEqual(16_000);
+    for (const key of ['temperature', 'max_tokens', 'messages', 'reasoning_effort']) expect(body).not.toHaveProperty(key);
+    expect(body.tools).toEqual([
+      { type: 'function', name: 'get_current_time', description: 'Time', parameters: { type: 'object', properties: {} }, strict: false },
+    ]);
+    expect(body.input).toEqual([
+      { role: 'system', content: 'You are LYLA.' },
+      { role: 'user', content: 'What time is it?' },
+      { type: 'function_call', call_id: 'toolu_1', name: 'get_current_time', arguments: '{}' },
+      { type: 'function_call_output', call_id: 'toolu_1', output: 'It is 3:00 PM.' },
+    ]);
+  });
+
+  it('streams text, then tool calls that carry the items to send back', async () => {
+    capture(
+      stream([
+        { type: 'response.output_text.delta', delta: 'Let me ' },
+        { type: 'response.output_text.delta', delta: 'check.' },
+        { type: 'response.completed', response: { output } },
+      ]),
+    );
+    const events = await drain(createLlmProvider(openai()).completeStream({ messages: toolTurn.slice(0, 2), tools }));
+    expect(events.filter((e) => e.type === 'token').map((e) => e.token).join('')).toBe('Let me check.');
+    expect(events.find((e) => e.type === 'tool_call')?.toolCall).toEqual({
+      id: 'call_1',
+      name: 'get_current_time',
+      arguments: '{}',
+      replay: output,
+    });
+    expect(events.at(-1)?.type).toBe('done');
+  });
+
+  it("sends this turn's reasoning back unchanged with the tool result", async () => {
+    const calls = capture(completed);
+    const messages: LlmMessage[] = [
+      { role: 'user', content: 'What time is it?' },
+      { role: 'assistant', content: '', toolCalls: [{ id: 'call_1', name: 'get_current_time', arguments: '{}', replay: output }] },
+      { role: 'tool', content: 'It is noon.', toolCallId: 'call_1', name: 'get_current_time' },
+    ];
+    await drain(createLlmProvider(openai()).completeStream({ messages, tools }));
+    expect(calls[0].body.input).toEqual([
+      { role: 'user', content: 'What time is it?' },
+      ...output,
+      { type: 'function_call_output', call_id: 'call_1', output: 'It is noon.' },
+    ]);
+  });
+
+  it('reports a failed response and an HTTP error', async () => {
+    capture(stream([{ type: 'response.failed', response: { error: { message: 'model overloaded' } } }]));
+    const failed = await drain(createLlmProvider(openai()).completeStream({ messages: toolTurn, tools }));
+    expect(failed.at(-1)).toEqual({ type: 'error', error: 'model overloaded' });
+    vi.stubGlobal('fetch', async () => new Response('{"error":{"message":"bad"}}', { status: 400 }));
+    const bad = await drain(createLlmProvider(openai()).completeStream({ messages: toolTurn, tools }));
+    expect(bad.at(-1)?.error).toMatch(/LLM error 400/);
+  });
+
+  it('keeps Ollama and custom OpenAI-compatible servers on chat completions, with their classic fields', async () => {
+    const calls = capture('data: [DONE]\n\n');
+    await drain(createLlmProvider(openai({ baseUrl: 'https://openrouter.ai/api/v1' })).completeStream({ messages: toolTurn }));
+    await drain(createLlmProvider(openai({ provider: 'ollama', model: 'llama3.2' })).completeStream({ messages: toolTurn }));
+    expect(calls.map((c) => c.url)).toEqual([
+      'https://openrouter.ai/api/v1/chat/completions',
+      'http://127.0.0.1:11434/v1/chat/completions',
+    ]);
+    for (const { body } of calls) {
+      expect(body.max_tokens).toBe(DEFAULT_CONFIG.llm.maxTokens);
+      expect(body.temperature).toBe(DEFAULT_CONFIG.llm.temperature);
+    }
+  });
+});
+
 describe('Anthropic tool round-trip', () => {
   it('sends tool calls as tool_use and results as tool_result', () => {
     expect(toAnthropicMessages(toolTurn)).toEqual([

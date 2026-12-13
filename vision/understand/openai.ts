@@ -1,4 +1,5 @@
 import type { LlmConfig } from '../../shared/types';
+import { openAiTokenFields } from '../../ai/llm/provider';
 import { buildVisionUserPrompt, readingFromModelText } from '../context';
 import { linkSignals, readErrorBody } from './http';
 import type { VisionAnalysisRequest, VisionProvider, VisionReadingResult } from './provider';
@@ -32,8 +33,7 @@ export class OpenAiVisionProvider implements VisionProvider {
       },
       body: JSON.stringify({
         model: this.model,
-        temperature: 0.2,
-        max_tokens: 1200,
+        ...openAiTokenFields(this.baseUrl, 1200, 0.2),
         ...(this.id === 'openai' ? { response_format: { type: 'json_object' } } : {}),
         messages: [
           {

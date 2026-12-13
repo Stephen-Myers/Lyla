@@ -6,6 +6,7 @@ import {
   anthropicSystemBlocks,
   toAnthropicMessages,
 } from './anthropic';
+import { OPENAI_MIN_COMPLETION_TOKENS, OpenAiResponsesProvider } from './openaiResponses';
 
 export interface LlmMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
@@ -19,6 +20,8 @@ export interface LlmToolCall {
   id: string;
   name: string;
   arguments: string;
+  /** OpenAI Responses only: the response's raw output items, sent back unchanged with this turn's tool results. */
+  replay?: unknown[];
 }
 
 export interface LlmToolSpec {
@@ -48,7 +51,9 @@ export interface LLMProvider {
 export function createLlmProvider(config: LlmConfig): LLMProvider {
   switch (config.provider) {
     case 'openai':
-      return new OpenAiCompatibleProvider('openai', config);
+      return isOpenAiServer(config.baseUrl || 'https://api.openai.com/v1')
+        ? new OpenAiResponsesProvider(config)
+        : new OpenAiCompatibleProvider('openai', config);
     case 'ollama':
       return new OpenAiCompatibleProvider('ollama', {
         ...config,
@@ -61,6 +66,25 @@ export function createLlmProvider(config: LlmConfig): LLMProvider {
     default:
       return new MockLlmProvider();
   }
+}
+
+/** OpenAI's own server, as opposed to Ollama or another OpenAI-compatible address. */
+function isOpenAiServer(baseUrl: string): boolean {
+  try {
+    return new URL(baseUrl).hostname === 'api.openai.com';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Token fields for /chat/completions. OpenAI's own server: newer models reject
+ * `max_tokens` and a custom `temperature`. Other servers keep the classic fields.
+ */
+export function openAiTokenFields(baseUrl: string, maxTokens: number, temperature: number): Record<string, number> {
+  return isOpenAiServer(baseUrl)
+    ? { max_completion_tokens: Math.max(maxTokens || 0, OPENAI_MIN_COMPLETION_TOKENS) }
+    : { temperature, max_tokens: maxTokens };
 }
 
 function serializeOpenAiMessage(m: LlmMessage): Record<string, unknown> {
@@ -102,8 +126,7 @@ class OpenAiCompatibleProvider implements LLMProvider {
     const body: Record<string, unknown> = {
       model: this.config.model || 'gpt-4o-mini',
       messages: request.messages.map((m) => serializeOpenAiMessage(m)),
-      temperature: this.config.temperature,
-      max_tokens: this.config.maxTokens,
+      ...openAiTokenFields(base, this.config.maxTokens, this.config.temperature),
       stream: true,
     };
 

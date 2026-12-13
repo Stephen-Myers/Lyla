@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -146,6 +146,26 @@ describe('createVisionProvider', () => {
       DEFAULT_CONFIG.vision,
     );
     await expect(provider.analyze({ image })).rejects.toThrow(/api key/i);
+  });
+
+  it('builds OpenAI vision requests newer models accept', async () => {
+    let body: Record<string, unknown> = {};
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      body = JSON.parse(String(init.body));
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{}' } }] }), { status: 200 });
+    });
+    try {
+      const provider = createVisionProvider(
+        { ...DEFAULT_CONFIG.llm, provider: 'openai', apiKey: 'sk-test', model: 'gpt-6-luna' },
+        DEFAULT_CONFIG.vision,
+      );
+      await provider.analyze({ image }).catch(() => {});
+      expect(body).not.toHaveProperty('max_tokens');
+      expect(body).not.toHaveProperty('temperature');
+      expect(body.max_completion_tokens).toBeGreaterThanOrEqual(16_000);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('uses an explicit vision model override', () => {
