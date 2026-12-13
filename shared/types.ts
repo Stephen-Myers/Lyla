@@ -246,6 +246,8 @@ export type BrainRequest =
 export interface LylaConfig {
   version: number;
   uiMode: UiMode;
+  /** Show each tool call's result in the chat, not only her replies. */
+  showToolSteps: boolean;
   personality: PersonalityConfig;
   voice: VoiceConfig;
   permissions: PermissionConfig;

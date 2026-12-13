@@ -6,6 +6,7 @@ export const CONFIG_VERSION = 1;
 export const DEFAULT_CONFIG: LylaConfig = {
   version: CONFIG_VERSION,
   uiMode: 'desktop',
+  showToolSteps: false,
   personality: {
     humor: 60,
     sarcasm: 35,
@@ -104,6 +105,7 @@ export function mergeConfig(partial: Partial<LylaConfig> | undefined): LylaConfi
     ...partial,
     // Older configs may hold 'immersive', which was removed; it opens as desktop.
     uiMode: partial.uiMode === 'minimal' ? 'minimal' : 'desktop',
+    showToolSteps: partial.showToolSteps === true,
     personality: { ...DEFAULT_CONFIG.personality, ...partial.personality },
     voice: {
       ...DEFAULT_CONFIG.voice,

@@ -525,6 +525,20 @@ export function SettingsModal({
             <label>
               <input
                 type="checkbox"
+                checked={draft.showToolSteps}
+                onChange={(e) => setDraft({ ...draft, showToolSteps: e.target.checked })}
+              />{' '}
+              Show tool steps in the chat
+            </label>
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
+              What each tool returned (searches, screen reads). The Activity panel lists them either way.
+            </span>
+          </div>
+
+          <div className="field">
+            <label>
+              <input
+                type="checkbox"
                 checked={draft.companion.overlay}
                 onChange={(e) =>
                   setDraft({

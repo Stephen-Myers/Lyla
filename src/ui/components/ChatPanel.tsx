@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import type { ChatMessage } from '@shared/types';
+import { messagesToShow } from '../chatMessages';
 
 export function ChatPanel({
   messages,
+  showToolSteps = false,
   onSend,
   inputRef,
   disabled,
 }: {
   messages: ChatMessage[];
+  showToolSteps?: boolean;
   onSend: (text: string) => void;
   inputRef: RefObject<HTMLInputElement | null>;
   disabled?: boolean;
@@ -29,7 +32,7 @@ export function ChatPanel({
     el.scrollTop = el.scrollHeight;
   }, [scrollKey]);
 
-  const visible = messages.filter((m) => m.role !== 'system');
+  const visible = messagesToShow(messages, showToolSteps);
 
   return (
     <>

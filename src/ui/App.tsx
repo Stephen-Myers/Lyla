@@ -205,6 +205,7 @@ export function App() {
           <div className="panel-header">Conversation</div>
           <Chat
             messages={snapshot.messages}
+            showToolSteps={config?.showToolSteps ?? false}
             onSend={send}
             inputRef={inputRef}
             disabled={!window.lyla}
