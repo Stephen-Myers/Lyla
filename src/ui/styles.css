@@ -984,3 +984,57 @@ html.overlay #root {
 .overlay-input:focus {
   border-color: var(--cyan);
 }
+
+/* Settings: each section is a bubble that opens on click. */
+.settings-bubbles {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.settings-bubble {
+  border: 1px solid var(--panel-border);
+  border-radius: 14px;
+  background: var(--panel);
+}
+
+.settings-bubble > summary {
+  color: var(--cyan);
+  font-family: var(--font-display);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  padding: 0.75rem 1rem;
+  font-weight: 600;
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.settings-bubble > summary::-webkit-details-marker {
+  display: none;
+}
+
+.settings-bubble > summary::after {
+  content: '▾';
+  transition: transform 0.15s ease;
+}
+
+.settings-bubble[open] > summary::after {
+  transform: rotate(180deg);
+}
+
+.settings-bubble > summary:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+  border-radius: 14px;
+}
+
+.settings-bubble > .settings-grid {
+  padding: 0 1rem 1rem;
+}
+
+/* The bubble's summary already names the section. */
+.settings-bubble .storage-section > h2:first-child,
+.settings-bubble .plugins-section > h2:first-child {
+  display: none;
+}

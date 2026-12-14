@@ -54,7 +54,7 @@ export interface VoiceConfig {
   voiceId: string;
   /** ElevenLabs (or other TTS) API key. */
   apiKey: string;
-  /** ElevenLabs model, e.g. eleven_multilingual_v2 or eleven_turbo_v2_5. */
+  /** ElevenLabs model, e.g. eleven_v4, eleven_v4_turbo or eleven_multilingual_v2. */
   modelId: string;
   microphoneDeviceId: string | null;
 }

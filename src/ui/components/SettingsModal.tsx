@@ -77,7 +77,10 @@ export function SettingsModal({
     >
       <div className="settings-card">
         <h2>Settings</h2>
-        <div className="settings-grid">
+        <div className="settings-bubbles">
+          <details className="settings-bubble">
+            <summary>You and her brain</summary>
+            <div className="settings-grid">
           <div className="field">
             <label>Preferred name</label>
             <input
@@ -140,7 +143,11 @@ export function SettingsModal({
               placeholder="http://127.0.0.1:11434/v1"
             />
           </div>
-
+            </div>
+          </details>
+          <details className="settings-bubble">
+            <summary>Personality</summary>
+            <div className="settings-grid">
           <div className="field">
             <label>Humor ({draft.personality.humor})</label>
             <input
@@ -237,7 +244,11 @@ export function SettingsModal({
             />
           </div>
 
-          <h2 style={{ marginTop: '0.5rem' }}>Voice (ElevenLabs)</h2>
+            </div>
+          </details>
+          <details className="settings-bubble">
+            <summary>Voice (ElevenLabs)</summary>
+            <div className="settings-grid">
 
           <div className="field">
             <label>
@@ -322,6 +333,8 @@ export function SettingsModal({
                 })
               }
             >
+              <option value="eleven_v4">eleven_v4</option>
+              <option value="eleven_v4_turbo">eleven_v4_turbo</option>
               <option value="eleven_multilingual_v2">eleven_multilingual_v2</option>
               <option value="eleven_turbo_v2_5">eleven_turbo_v2_5</option>
               <option value="eleven_flash_v2_5">eleven_flash_v2_5</option>
@@ -364,7 +377,11 @@ export function SettingsModal({
             </label>
           </div>
 
-          <h2 style={{ marginTop: '0.5rem' }}>Speech to text</h2>
+            </div>
+          </details>
+          <details className="settings-bubble">
+            <summary>Speech to text</summary>
+            <div className="settings-grid">
           <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>Press Alt+Space to talk, again to send, Esc to cancel.</span>
 
           <div className="field">
@@ -442,7 +459,11 @@ export function SettingsModal({
             <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>Higher hears quieter speech, and more background noise.</span>
           </div>
 
-          <h2 style={{ marginTop: '0.5rem' }}>Vision</h2>
+            </div>
+          </details>
+          <details className="settings-bubble">
+            <summary>Vision</summary>
+            <div className="settings-grid">
 
           <div className="field">
             <label>
@@ -539,7 +560,11 @@ export function SettingsModal({
             </label>
           </div>
 
-          <h2 style={{ marginTop: '0.5rem' }}>Companion</h2>
+            </div>
+          </details>
+          <details className="settings-bubble">
+            <summary>Companion</summary>
+            <div className="settings-grid">
 
           <div className="field">
             <label>
@@ -603,7 +628,11 @@ export function SettingsModal({
             </span>
           </div>
 
-          <h2 style={{ marginTop: '0.5rem' }}>Memory</h2>
+            </div>
+          </details>
+          <details className="settings-bubble">
+            <summary>Memory</summary>
+            <div className="settings-grid">
 
           <div className="field">
             <label>
@@ -659,6 +688,11 @@ export function SettingsModal({
             />
           </div>
 
+            </div>
+          </details>
+          <details className="settings-bubble">
+            <summary>Plugins</summary>
+            <div className="settings-grid">
           <PluginsSection
             plugins={plugins}
             settings={draft.plugins}
@@ -674,9 +708,21 @@ export function SettingsModal({
             onPluginsChanged={onPluginsChanged}
           />
 
+            </div>
+          </details>
+          <details className="settings-bubble">
+            <summary>Usage</summary>
+            <div className="settings-grid">
           <UsageSection prices={draft.usage} onChange={(usage) => setDraft({ ...draft, usage })} />
 
+            </div>
+          </details>
+          <details className="settings-bubble">
+            <summary>Storage</summary>
+            <div className="settings-grid">
           <StorageSection />
+            </div>
+          </details>
         </div>
 
         <div className="settings-actions">
