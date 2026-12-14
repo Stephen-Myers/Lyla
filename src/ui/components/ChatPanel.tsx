@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import type { ChatMessage } from '@shared/types';
+import { stripVoiceTags } from '@shared/voiceTags';
 import { messagesToShow } from '../chatMessages';
 
 export function ChatPanel({
@@ -54,7 +55,7 @@ export function ChatPanel({
         )}
         {visible.map((m) => (
           <div key={m.id} className={`message ${m.role}`}>
-            {m.role === 'tool' ? `↳ ${m.toolName}: ${m.content}` : m.content}
+            {m.role === 'tool' ? `↳ ${m.toolName}: ${m.content}` : m.role === 'assistant' ? stripVoiceTags(m.content) : m.content}
             {m.status === 'streaming' ? '▍' : ''}
           </div>
         ))}

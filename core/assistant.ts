@@ -24,6 +24,7 @@ import {
   type VoiceProvider,
 } from '../ai/speech/providers';
 import { SentenceSplitter, splitForSpeech } from '../ai/speech/sentences';
+import { stripVoiceTags, supportsVoiceTags, VOICE_TAG_GUIDE } from '../shared/voiceTags';
 import { checkClip, createSpeechToTextProvider, type SpeechToTextProvider } from '../ai/speech/stt';
 import { buildSystemPrompt, describePersonality, detectSeriousIntent } from './personality';
 import { MemoryStore, formatFacts } from './memory';
@@ -233,7 +234,11 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
           [
             {
               role: 'system',
-              content: [buildSystemPrompt(this.config.personality, this.config.user, detectSeriousIntent('')), this.coreMemoryText()]
+              content: [
+                buildSystemPrompt(this.config.personality, this.config.user, detectSeriousIntent('')),
+                this.voiceTagGuide(false),
+                this.coreMemoryText(),
+              ]
                 .filter(Boolean)
                 .join('\n'),
             },
@@ -689,6 +694,11 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     }
   }
 
+  /** How to use audio tags, only when her voice understands them and the moment isn't serious. */
+  private voiceTagGuide(serious: boolean): string {
+    return supportsVoiceTags(this.config.voice) && !serious ? VOICE_TAG_GUIDE : '';
+  }
+
   private canSpeak(): boolean {
     return !this.silenced && this.config.voice.enabled && this.config.voice.ttsProvider !== 'none';
   }
@@ -708,7 +718,8 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       const signal = this.ttsAbort.signal;
       try {
         const audio = await this.voice.synthesize({
-          text,
+          // Other voices would read the brackets out loud.
+          text: supportsVoiceTags(this.config.voice) ? text : stripVoiceTags(text),
           voiceId: this.config.voice.voiceId,
           speed: this.config.personality.speakingSpeed,
           signal,
@@ -841,6 +852,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       // memories and what was last seen change every turn and come after.
       const system = [
         buildSystemPrompt(this.config.personality, this.config.user, personalityCtx),
+        this.voiceTagGuide(personalityCtx.serious),
         memory.core,
         '',
         `LLM provider: ${this.config.llm.provider} (${this.config.llm.model || 'default'}).`,
@@ -1166,7 +1178,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
         id: message.id,
         sessionId: session.id,
         role: message.role,
-        content: message.content,
+        content: stripVoiceTags(message.content),
         createdAt: message.timestamp,
       });
     } catch (error) {
