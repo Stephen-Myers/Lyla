@@ -9,6 +9,7 @@ import {
   CHAT_HOLD_MS,
   gateReason,
   isBrushOff,
+  LULL_REASON,
   pickMusingTopic,
   REPLY_WINDOW_MS,
   screensAlike,
@@ -28,6 +29,8 @@ export interface ProactiveDeps {
   write(about: string, signal: AbortSignal): Promise<string>;
   deliver(text: string): void;
   facts(query: string): string[];
+  /** The app or title is on the vision exclusion list. */
+  excluded(app: string | null, title: string | null): boolean;
   musingSources(): { threads: string[]; facts: string[] };
   loadState(key: string): string | null;
   saveState(key: string, value: string): void;
@@ -40,6 +43,10 @@ type Sample = ActivitySample & { quiet: boolean };
 const WEIGHTS_KEY = 'proactive_weights';
 const RAISED_KEY = 'proactive_raised';
 const WARN_EVERY_MS = 10 * 60_000;
+/** How long a trigger waits for a pause in typing before it is dropped. */
+const HOLD_MS = 60_000;
+/** Least time between two local decisions. */
+const LOCAL_GAP_MS = 5 * 60_000;
 
 /** Trigger → gate → glance → decide → write → deliver → learn. */
 export class ProactiveEngine {
@@ -57,6 +64,9 @@ export class ProactiveEngine {
   private inFlight: Promise<void> | null = null;
   private abort: AbortController | null = null;
   private lastWarnAt = -Infinity;
+  /** A trigger waiting for a pause in typing, with its one roll against the learned weight. */
+  private held: { trigger: ProactiveTrigger; since: number; roll: number } | null = null;
+  private lastDecideAt = -Infinity;
 
   constructor(private readonly deps: ProactiveDeps) {
     this.now = deps.now ?? Date.now;
@@ -69,16 +79,25 @@ export class ProactiveEngine {
     this.latest = sample;
     this.settleIgnored(sample);
     // The tracker sees every sample, so its clocks stay right even while she can't speak.
-    const trigger = this.tracker.observe(sample);
-    if (!trigger || this.inFlight) return;
+    const fresh = this.tracker.observe(sample);
+    if (this.held && (fresh || sample.now - this.held.since > HOLD_MS)) this.held = null;
+    if (this.inFlight) return;
     const { proactivity, localModel } = this.deps.settings();
     if (!localModel.trim()) return;
-    if (trigger.kind === 'musing') {
-      const { threads, facts } = this.deps.musingSources();
-      const pick = pickMusingTopic(threads, facts, new Set(this.raised()));
-      if (!pick) return;
-      trigger.topic = pick.topic;
-      trigger.detail = pick.detail;
+    let entry = this.held;
+    if (fresh) {
+      const trigger = this.prepare(fresh);
+      if (!trigger) return;
+      // One roll per trigger, so waiting for a lull doesn't buy extra chances past the learned weight.
+      entry = { trigger, since: sample.now, roll: this.random() };
+    }
+    if (!entry) return;
+    const { trigger } = entry;
+    // Each decision may reload a 9 GB model; app-switch churn mustn't do that every few minutes.
+    if (this.now() - this.lastDecideAt < LOCAL_GAP_MS) {
+      this.held = null;
+      logger.debug('proactive', `Skipped ${trigger.kind}: too soon after the last local decision`);
+      return;
     }
     const reason = gateReason({
       now: sample.now,
@@ -90,8 +109,14 @@ export class ProactiveEngine {
       remarkTimes: this.remarks.map((r) => r.at),
       topicBlockedUntil: this.topicBlockedUntil.get(trigger.topic),
       weight: this.weights()[trigger.kind] ?? 1,
-      roll: this.random(),
+      roll: entry.roll,
     });
+    // The first moment back is mid-input by definition; wait a little for a pause instead of losing it.
+    if (reason === LULL_REASON) {
+      this.held = entry;
+      return;
+    }
+    this.held = null;
     if (reason) {
       logger.debug('proactive', `Skipped ${trigger.kind}: ${reason}`);
       return;
@@ -117,6 +142,21 @@ export class ProactiveEngine {
       now - p.at > REPLY_WINDOW_MS ? 'ignored' : isBrushOff(text) ? 'brushed_off' : 'replied';
     if (outcome === 'brushed_off') this.topicBlockedUntil.set(p.topic, now + BRUSH_OFF_COOLDOWN_MS);
     this.learn(p.kind, outcome);
+  }
+
+  /** Fill in a musing's topic, and keep excluded apps out of it. Null drops the trigger. */
+  private prepare(trigger: ProactiveTrigger): ProactiveTrigger | null {
+    if (trigger.kind === 'musing') {
+      const { threads, facts } = this.deps.musingSources();
+      const pick = pickMusingTopic(threads, facts, new Set(this.raised()));
+      if (!pick) return null;
+      trigger = { ...trigger, topic: pick.topic, detail: pick.detail };
+    }
+    if ((trigger.app || trigger.title) && this.deps.excluded(trigger.app, trigger.title)) {
+      // Never about an excluded app; other triggers go ahead without naming what's in front.
+      return trigger.glance ? null : { ...trigger, app: null, title: null };
+    }
+    return trigger;
   }
 
   /** Resolves when the trigger in flight, if any, has finished. */
@@ -148,6 +188,7 @@ export class ProactiveEngine {
 
     const settings = this.deps.settings();
     let decision: Decision;
+    this.lastDecideAt = this.now();
     try {
       decision = await this.deps.decide(
         {
@@ -165,6 +206,8 @@ export class ProactiveEngine {
       return;
     }
     if (signal.aborted) return;
+    // Considered once, spoken or not, so a declined thought doesn't come back every musing.
+    if (trigger.kind === 'musing') this.markRaised(trigger.topic);
     if (!decision.speak) {
       logger.info('proactive', `${trigger.kind}: stayed quiet (${this.now() - started} ms)`);
       return;
@@ -193,7 +236,6 @@ export class ProactiveEngine {
     this.remarks = [...this.remarks, { at, text }].slice(-20);
     this.topicBlockedUntil.set(trigger.topic, at + TOPIC_COOLDOWN_MS);
     this.pending = { at, kind: trigger.kind, topic: trigger.topic };
-    if (trigger.kind === 'musing') this.markRaised(trigger.topic);
     logger.info('proactive', `${trigger.kind}: spoke (${at - started} ms)`);
   }
 

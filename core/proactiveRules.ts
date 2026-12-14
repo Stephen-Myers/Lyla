@@ -35,6 +35,8 @@ export const INPUT_LULL_MS = 3_000;
 export const TOPIC_COOLDOWN_MS = 3 * 60 * MIN;
 export const BRUSH_OFF_COOLDOWN_MS = 24 * 60 * MIN;
 export const REPLY_WINDOW_MS = 3 * MIN;
+/** The gate's answer when everything passes except a pause in typing: worth waiting for. */
+export const LULL_REASON = 'user is typing';
 /** Input this recent means someone is at the PC. Longer than the 3 s poll, so no input is missed. */
 const PRESENT_MS = 5_000;
 const ERROR_TITLE = /\b(error|failed|exception|crash(ed)?|not responding)\b/i;
@@ -170,19 +172,19 @@ export interface GateInput {
   roll: number;
 }
 
-/** Why a trigger may not become a remark, or null when it may. */
+/** Why a trigger may not become a remark, or null when it may. The typing lull is checked last. */
 export function gateReason(i: GateInput): string | null {
   if (i.proactivity <= 0) return 'proactivity is 0';
   if (i.quiet) return 'quiet mode';
   if (i.busy) return 'busy';
   if (i.now - i.lastUserMessageAt < CHAT_HOLD_MS) return 'chatting';
-  if (i.idleMs < INPUT_LULL_MS) return 'user is typing';
   const last = i.remarkTimes.at(-1);
   if (last !== undefined && i.now - last < MIN_GAP_MS) return 'too soon after the last remark';
   const lastHour = i.remarkTimes.filter((t) => i.now - t < 60 * MIN).length;
   if (lastHour + 1 > remarksPerHour(i.proactivity)) return 'hourly budget used';
   if (i.topicBlockedUntil !== undefined && i.now < i.topicBlockedUntil) return 'topic cooling down';
   if (i.roll >= i.weight) return 'learned weight';
+  if (i.idleMs < INPUT_LULL_MS) return LULL_REASON;
   return null;
 }
 

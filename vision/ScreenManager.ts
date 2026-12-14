@@ -191,6 +191,11 @@ export class ScreenManager extends EventEmitter<VisionEventMap> {
     });
   }
 
+  /** The app or window title is on the vision exclusion list. */
+  isExcluded(application: string | null, windowTitle: string | null): boolean {
+    return this.privacy.isExcluded(application, windowTitle);
+  }
+
   /**
    * A quick look at the window in front for the local model. Same privacy rules as any look, but the
    * picture never goes to the vision provider and the chat's visual context is left alone.
@@ -201,7 +206,12 @@ export class ScreenManager extends EventEmitter<VisionEventMap> {
     try {
       const active = await this.getActiveWindow(true);
       if (!active?.title) return null;
-      if (!this.privacy.canCapture({ application: active.application ?? active.processName, windowTitle: active.title }).allowed) {
+      const allowed = this.privacy.canCapture({
+        displayId: active.displayId,
+        application: active.application ?? active.processName,
+        windowTitle: active.title,
+      });
+      if (!allowed.allowed) {
         return null;
       }
       this.looking = true;

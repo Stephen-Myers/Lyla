@@ -73,6 +73,9 @@ const RESTORE_MESSAGES = 40;
  */
 export const VISUAL_CONTEXT_MAX_AGE_MS = 2 * 60_000;
 
+/** States in which she is doing something, so she shouldn't speak up. */
+const ACTIVE_STATES = new Set<AssistantState>(['listening', 'thinking', 'speaking', 'working']);
+
 /**
  * Snapshots carry the whole conversation to the window, so they go out at
  * most this often. Streaming a reply used to send one per token.
@@ -213,7 +216,8 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
         ollamaUrl: this.config.memory.ollamaUrl,
         userName: this.config.user.preferredName || this.config.user.name,
       }),
-      busy: () => !!this.abort || this.state !== 'idle' || this.pendingConfirms.size > 0 || this.audioPlaying,
+      // Error and mood states linger until the next reply; only real work counts as busy.
+      busy: () => !!this.abort || ACTIVE_STATES.has(this.state) || this.pendingConfirms.size > 0 || this.audioPlaying,
       glance: () => this.screens.glance(),
       decide: decideLocally,
       write: (about, signal) =>
@@ -235,6 +239,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
         ).then((text) => text.trim()),
       deliver: (text) => this.postRemark(text),
       facts: (query) => this.memory.search(query, 5).map((f) => f.content),
+      excluded: (app, title) => this.screens.isExcluded(app, title),
       musingSources: () => ({
         threads: this.memory.episodes(5).flatMap((e) => e.openThreads),
         facts: this.memory
@@ -263,6 +268,8 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       status: 'complete',
     };
     this.messages.push(message);
+    // Opening a new session here would hide the ended one from chat(), which starts learning from it.
+    if (this.memory.session(message.timestamp).ended) this.learnInBackground();
     this.persist(message);
     this.emitSnapshot();
     if (!this.abort && this.state === 'idle') this.enqueueSpeech(splitForSpeech(text));
@@ -526,6 +533,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     if (!trimmed) return;
 
     if (/^\/stop\b/i.test(trimmed) || /^stop$/i.test(trimmed)) {
+      this.proactive.userMessage(trimmed);
       this.abortActive('Stopped.');
       await this.pushAssistant('Stopped. Ready when you are.');
       return;

@@ -75,8 +75,7 @@ export class PrivacyManager {
     if (opts.displayId && this.excludedDisplays.includes(opts.displayId)) {
       return { allowed: false, reason: 'That display is excluded from vision.' };
     }
-    const haystack = `${opts.application ?? ''} ${opts.windowTitle ?? ''}`.toLowerCase();
-    const blocked = this.excludedApps.find((app) => haystack.includes(app));
+    const blocked = this.blockedBy(opts.application, opts.windowTitle);
     if (blocked) {
       return {
         allowed: false,
@@ -84,6 +83,16 @@ export class PrivacyManager {
       };
     }
     return { allowed: true };
+  }
+
+  /** The app or window title matches the exclusion list. */
+  isExcluded(application?: string | null, windowTitle?: string | null): boolean {
+    return this.blockedBy(application, windowTitle) !== undefined;
+  }
+
+  private blockedBy(application?: string | null, windowTitle?: string | null): string | undefined {
+    const haystack = `${application ?? ''} ${windowTitle ?? ''}`.toLowerCase();
+    return this.excludedApps.find((app) => haystack.includes(app));
   }
 }
 

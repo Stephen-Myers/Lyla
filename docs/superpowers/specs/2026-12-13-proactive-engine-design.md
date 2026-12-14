@@ -176,3 +176,16 @@ The only thing about the screen that reaches the cloud is `about`, one line. No 
 - The exact decide and write prompts, the JSON schema, and the change-check tolerance.
 - How the delivered message carries its trigger kind and topic (a field on `ChatMessage`, or a map kept by the engine).
 - Whether the gemma call goes through the Ollama native API or `/v1/chat/completions`. The native one supports `keep_alive` and schema `format` directly.
+
+## Changes after review (2026-12-13)
+
+- **Waiting for a lull.** A trigger whose only blocker is the 3 s typing lull waits up to 60 s for one, instead of being dropped. "Back" and "time of day" fire on the first input, so without this they could never get through. The weight roll happens once per trigger, not on every sample while it waits.
+- **5 minutes between local decisions.** Each decision may reload the 9 GB model, so triggers within 5 minutes of the last one are dropped.
+- **Declined musings.** A musing topic counts as raised once gemma has considered it, spoken or not.
+- **Excluded apps.**
+  - Glance triggers for an app on the exclusion list are dropped.
+  - Other triggers go ahead without the app name or title.
+  - Glances also respect excluded displays.
+- **Busy.** Only listening, thinking, speaking or working count. An error state no longer silences her.
+- **Typed "stop"** after a remark counts as a reply, so as a brush-off.
+- **Learning.** A remark that opens a new conversation starts learning from the one that ended, as a typed message does.

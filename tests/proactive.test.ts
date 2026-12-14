@@ -332,6 +332,7 @@ describe('proactive engine', () => {
       write,
       deliver,
       facts: () => ['works in TypeScript'],
+      excluded: () => false,
       musingSources: () => ({ threads: [], facts: [] }),
       loadState: (k) => state.get(k) ?? null,
       saveState: (k, v) => void state.set(k, v),
@@ -442,7 +443,7 @@ describe('proactive engine', () => {
     }));
     const h = harness({ glance: same, decide: vi.fn(async () => ({ speak: false, about: '' })) });
     await remark(h);
-    h.advance(1000);
+    h.advance(6 * MIN);
     h.feed('Build failed again - code');
     await h.engine.settled();
     expect(same).toHaveBeenCalledTimes(2);
@@ -454,7 +455,7 @@ describe('proactive engine', () => {
     try {
       const h = harness({ decide: vi.fn(async () => Promise.reject(new TypeError('fetch failed'))) });
       await remark(h);
-      h.advance(60_000);
+      h.advance(6 * MIN);
       h.feed('Exception thrown - code');
       await h.engine.settled();
       expect(h.decide).toHaveBeenCalledTimes(2);
@@ -567,5 +568,155 @@ describe('assistant wiring', () => {
     const userMessage = vi.spyOn(inner(a).proactive, 'userMessage');
     await a.chat('hi');
     expect(userMessage).toHaveBeenCalledWith('hi');
+  });
+});
+
+describe('review fixes', () => {
+  function harness(over: Partial<ProactiveDeps> = {}, start = at(13)) {
+    let clock = start;
+    let seed = 0;
+    const decide = vi.fn(async (_input: DecideInput, _opts: { baseUrl: string; model: string }) => ({
+      speak: true,
+      about: 'worth saying',
+    }));
+    const deps: ProactiveDeps = {
+      settings: () => ({ proactivity: 50, localModel: 'gemma4:12b', ollamaUrl: 'http://127.0.0.1:11434', userName: '' }),
+      busy: () => false,
+      glance: vi.fn(async () => ({
+        capture: { thumb: new Uint8Array([(seed += 50) % 256, 0, 0, 0]) } as unknown as CaptureResult,
+        image: { bytes: Buffer.from([1]), mimeType: 'image/jpeg' as const, width: 1, height: 1 },
+      })),
+      decide,
+      write: vi.fn(async () => 'Hi.'),
+      deliver: vi.fn(),
+      facts: () => [],
+      excluded: () => false,
+      musingSources: () => ({ threads: [], facts: [] }),
+      loadState: () => null,
+      saveState: () => {},
+      now: () => clock,
+      random: () => 0,
+      ...over,
+    };
+    const engine = new ProactiveEngine(deps);
+    const feed = (title = 'app.ts - code', idleMs = 4000) =>
+      engine.observe({ ...sample(clock, 'code', title, { idleMs }), quiet: false });
+    return {
+      engine,
+      deps,
+      decide: deps.decide as typeof decide,
+      feed,
+      advance: (ms: number) => void (clock += ms),
+    };
+  }
+
+  it('a trigger that lands mid-input waits for a 3 s lull', async () => {
+    const h = harness({}, at(0, 30));
+    h.feed();
+    h.advance(12 * MIN);
+    h.feed('app.ts - code', 1000);
+    await h.engine.settled();
+    expect(h.decide).not.toHaveBeenCalled();
+    h.advance(3000);
+    h.feed('app.ts - code', 4000);
+    await h.engine.settled();
+    expect(h.decide.mock.calls.map((c) => c[0].trigger.kind)).toEqual(['back']);
+    expect(h.deps.deliver).toHaveBeenCalledTimes(1);
+  });
+
+  it('a held trigger is dropped after 60 s of continuous input', async () => {
+    const h = harness({}, at(0, 30));
+    h.feed();
+    h.advance(12 * MIN);
+    for (let i = 0; i <= 21; i++) {
+      h.feed('app.ts - code', 1000);
+      h.advance(3000);
+    }
+    h.feed('app.ts - code', 4000);
+    await h.engine.settled();
+    expect(h.decide).not.toHaveBeenCalled();
+  });
+
+  it('never glances at or names an excluded app', async () => {
+    const h = harness({ excluded: (app) => app === 'code' }, at(0, 30));
+    h.feed();
+    h.feed('Build failed - code');
+    await h.engine.settled();
+    expect(h.deps.glance).not.toHaveBeenCalled();
+    expect(h.decide).not.toHaveBeenCalled();
+    h.advance(12 * MIN);
+    h.feed();
+    await h.engine.settled();
+    expect(h.decide.mock.calls[0]![0].trigger).toMatchObject({ kind: 'back', app: null, title: null });
+  });
+
+  it('a declined musing topic is not raised again', async () => {
+    const state = new Map<string, string>();
+    const h = harness({
+      musingSources: () => ({ threads: ['a', 'b'], facts: [] }),
+      decide: vi.fn(async () => ({ speak: false, about: '' })),
+      loadState: (k) => state.get(k) ?? null,
+      saveState: (k, v) => void state.set(k, v),
+    });
+    for (let i = 0; i <= 61; i++) {
+      h.feed();
+      await h.engine.settled();
+      h.advance(MIN);
+    }
+    const musings = h.decide.mock.calls.filter((c) => c[0].trigger.kind === 'musing').map((c) => c[0].trigger.topic);
+    expect(musings).toEqual(['thread:a', 'thread:b']);
+  });
+
+  it('waits 5 min between local decisions so the model is not reloaded on every switch', async () => {
+    const h = harness({ decide: vi.fn(async () => ({ speak: false, about: '' })) });
+    h.feed();
+    h.feed('Build failed - code');
+    await h.engine.settled();
+    h.advance(MIN);
+    h.feed('Exception thrown - code');
+    await h.engine.settled();
+    expect(h.decide).toHaveBeenCalledTimes(1);
+    expect(h.deps.glance).toHaveBeenCalledTimes(1);
+    h.advance(5 * MIN);
+    h.feed('Crashed again - code');
+    await h.engine.settled();
+    expect(h.decide).toHaveBeenCalledTimes(2);
+  });
+
+  describe('in the assistant', () => {
+    const make = () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lyla-proactive-'));
+      return new LylaAssistant(structuredClone(DEFAULT_CONFIG), { memoryPath: path.join(dir, 'mem.json') });
+    };
+    const engineOf = (a: LylaAssistant) => (a as unknown as { proactive: ProactiveEngine }).proactive;
+
+    it('typing "stop" counts as a reply to her last remark', async () => {
+      const a = make();
+      const userMessage = vi.spyOn(engineOf(a), 'userMessage');
+      await a.handleSlashOrMessage('stop');
+      expect(userMessage).toHaveBeenCalledWith('stop');
+    });
+
+    it('a remark after a long pause starts learning from the conversation that ended', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(at(13));
+        const a = make();
+        const learn = vi.spyOn(a as unknown as { learnInBackground(): void }, 'learnInBackground');
+        await a.chat('hi');
+        expect(learn).not.toHaveBeenCalled();
+        vi.setSystemTime(at(13, 45));
+        a.postRemark('Welcome back.');
+        expect(learn).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('a failed reply does not stop her speaking up later', () => {
+      const a = make();
+      (a as unknown as { state: string }).state = 'error';
+      expect((engineOf(a) as unknown as { deps: ProactiveDeps }).deps.busy()).toBe(false);
+    });
   });
 });

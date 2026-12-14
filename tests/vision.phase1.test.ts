@@ -411,3 +411,32 @@ describe('glance', () => {
     expect(manager.getSnapshot().looking).toBe(false);
   });
 });
+
+describe('glance privacy', () => {
+  it('a window on an excluded display is never glanced', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lyla-glance-'));
+    const vision = { ...DEFAULT_CONFIG.vision, excludedDisplayIds: ['1'] };
+    const active: ActiveWindowInfo = {
+      title: 'app.ts - code',
+      application: 'Code',
+      processName: 'code',
+      processId: 7,
+      displayId: '1',
+      displayLabel: 'Display 1',
+      bounds: null,
+    };
+    const manager = new ScreenManager({
+      capture: new FakeCaptureProvider(dir, twoDisplays(), active),
+      privacy: new PrivacyManager(vision),
+      config: vision,
+    });
+    expect(await manager.glance()).toBeNull();
+  });
+
+  it('isExcluded matches the exclusion list by app or title', () => {
+    const privacy = new PrivacyManager(DEFAULT_CONFIG.vision);
+    expect(privacy.isExcluded('1password', 'Vault')).toBe(true);
+    expect(privacy.isExcluded('chrome', 'Bitwarden Web Vault')).toBe(true);
+    expect(privacy.isExcluded('code', 'app.ts - code')).toBe(false);
+  });
+});
