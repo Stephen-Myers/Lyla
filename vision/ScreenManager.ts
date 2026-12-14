@@ -1,4 +1,5 @@
 import { EventEmitter } from 'eventemitter3';
+import { logger } from '../core/logging';
 import type { VisionConfig, VisionSnapshot } from '../shared/types';
 import type { ScreenCaptureProvider } from './capture/provider';
 import {
@@ -188,6 +189,42 @@ export class ScreenManager extends EventEmitter<VisionEventMap> {
       this.assertAllowed(active.displayId, active, 'window');
       return this.capture.captureWindow(match.id);
     });
+  }
+
+  /**
+   * A quick look at the window in front for the local model. Same privacy rules as any look, but the
+   * picture never goes to the vision provider and the chat's visual context is left alone.
+   * Null when looking isn't allowed or fails.
+   */
+  async glance(): Promise<{ capture: CaptureResult; image: PreparedImage } | null> {
+    if (!this.privacy.isEnabled()) return null;
+    try {
+      const active = await this.getActiveWindow(true);
+      if (!active?.title) return null;
+      if (!this.privacy.canCapture({ application: active.application ?? active.processName, windowTitle: active.title }).allowed) {
+        return null;
+      }
+      this.looking = true;
+      this.emit('VisionAnalysisStarted', { target: active.title });
+      const match = (await this.capture.listWindows()).find((w) => titlesMatch(w.title, active.title));
+      let capture: CaptureResult;
+      if (match) {
+        capture = await this.capture.captureWindow(match.id);
+      } else {
+        if (!active.displayId) return null;
+        this.assertAllowed(active.displayId, active, 'display');
+        capture = await this.capture.captureDisplay(active.displayId);
+      }
+      return { capture, image: await this.prepareImage(capture) };
+    } catch (error) {
+      logger.warn('vision', 'Glance failed', error instanceof Error ? error.message : String(error));
+      return null;
+    } finally {
+      if (this.looking) {
+        this.looking = false;
+        this.emit('VisionAnalysisCompleted', { target: 'glance' });
+      }
+    }
   }
 
   async captureRegion(region: Rect, displayRef?: string, options?: VisionLookOptions): Promise<CaptureResult> {

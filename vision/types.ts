@@ -58,6 +58,8 @@ export interface CaptureResult {
   byteLength: number;
   /** Fingerprint of a small thumbnail: identical screens share it. */
   hash: string;
+  /** That 64-px-wide thumbnail as a bitmap, for telling nearly identical screens apart. */
+  thumb?: Uint8Array;
   capturedAt: number;
   cursor: CursorInfo | null;
 }

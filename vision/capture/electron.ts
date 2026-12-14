@@ -272,6 +272,7 @@ class ElectronScreenCaptureProvider implements ScreenCaptureProvider {
       mimeType: 'image/png',
       byteLength,
       hash,
+      thumb: thumbnail.toBitmap(),
       capturedAt: Date.now(),
       cursor: input.cursor,
     };

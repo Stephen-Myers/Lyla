@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -342,5 +342,72 @@ describe('mock LLM vision routing', () => {
     const call = events.find((e) => e.type === 'tool_call');
     expect(call?.toolCall?.name).toBe('capture_screen');
     expect(call?.toolCall?.arguments).toContain('dell');
+  });
+});
+
+describe('glance', () => {
+  const codeWindow: ActiveWindowInfo = {
+    title: 'app.ts - code',
+    application: 'Code',
+    processName: 'code',
+    processId: 7,
+    displayId: '1',
+    displayLabel: 'Display 1',
+    bounds: null,
+  };
+
+  class Spying extends FakeCaptureProvider {
+    seenLooking: boolean[] = [];
+    manager: ScreenManager | null = null;
+    async captureWindow(): Promise<CaptureResult> {
+      this.seenLooking.push(this.manager!.getSnapshot().looking);
+      return super.captureWindow();
+    }
+  }
+
+  function make(active: ActiveWindowInfo | null, vision = DEFAULT_CONFIG.vision) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lyla-glance-'));
+    const capture = new Spying(dir, twoDisplays(), active);
+    const analyze = vi.fn();
+    const manager = new ScreenManager({
+      capture,
+      privacy: new PrivacyManager(vision),
+      config: vision,
+      vision: { id: 'spy', model: 'spy', analyze },
+    });
+    capture.manager = manager;
+    return { manager, capture, analyze };
+  }
+
+  it('returns a prepared image of the active window', async () => {
+    const { manager } = make(codeWindow);
+    const result = await manager.glance();
+    expect(result?.capture.kind).toBe('window');
+    expect(result!.image.bytes.length).toBeGreaterThan(0);
+  });
+
+  it("leaves the chat's visual context and last capture alone, and never asks the vision provider", async () => {
+    const { manager, analyze } = make(codeWindow);
+    await manager.glance();
+    expect(manager.getVisualContext()).toBeNull();
+    expect(manager.getLastCapture()).toBeNull();
+    expect(analyze).not.toHaveBeenCalled();
+  });
+
+  it('returns null when vision is disabled or paused', async () => {
+    expect(await make(codeWindow, { ...DEFAULT_CONFIG.vision, enabled: false }).manager.glance()).toBeNull();
+    expect(await make(codeWindow, { ...DEFAULT_CONFIG.vision, paused: true }).manager.glance()).toBeNull();
+  });
+
+  it('returns null when the active app is excluded', async () => {
+    const { manager } = make({ ...codeWindow, title: 'Vault', application: '1Password', processName: '1password' });
+    expect(await manager.glance()).toBeNull();
+  });
+
+  it('shows LOOKING while it runs and clears it after', async () => {
+    const { manager, capture } = make(codeWindow);
+    await manager.glance();
+    expect(capture.seenLooking).toEqual([true]);
+    expect(manager.getSnapshot().looking).toBe(false);
   });
 });
