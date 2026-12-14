@@ -96,6 +96,7 @@ export const DEFAULT_CONFIG: LylaConfig = {
     overlayPosition: null,
     localModel: 'gemma4:12b',
   },
+  usage: { inputPerMTok: null, outputPerMTok: null, sttPerMin: null, voicePer1kChars: null, dailyLimit: null },
   plugins: {},
 };
 
@@ -144,6 +145,7 @@ export function mergeConfig(partial: Partial<LylaConfig> | undefined): LylaConfi
       ...partial.companion,
       allowFullscreenApps: partial.companion?.allowFullscreenApps ?? DEFAULT_CONFIG.companion.allowFullscreenApps,
     },
+    usage: { ...DEFAULT_CONFIG.usage, ...partial.usage },
     plugins: mergePlugins(partial.plugins),
   };
   merged.llm.model = resolveModelForProvider(merged.llm.provider, merged.llm.model);

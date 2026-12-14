@@ -1,7 +1,12 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIG } from '../config/defaults';
 import { createLlmProvider, type LlmStreamEvent } from '../ai/llm/provider';
 import type { LlmConfig } from '../shared/types';
+import { closeAllMemoryStores, MemoryStore } from '../core/memory';
+import { costOf, localDay, meteredLlm, summarizeUsage, type UsagePurpose, type UsageRow } from '../core/usage';
 import { createVisionProvider } from '../vision/understand/provider';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -90,5 +95,69 @@ describe('vision providers report usage', () => {
     );
     const vision = createVisionProvider(llm({ provider: 'anthropic', model: 'claude-opus-5-5' }), DEFAULT_CONFIG.vision);
     expect((await vision.analyze({ image })).usage).toEqual({ inputTokens: 800, outputTokens: 50 });
+  });
+});
+
+describe('the meter', () => {
+  const prices = { inputPerMTok: 2, outputPerMTok: 8, sttPerMin: 0.006, voicePer1kChars: 0.3, dailyLimit: null };
+  const row = (day: string, purpose: UsagePurpose, d: Partial<UsageRow> = {}): UsageRow => ({
+    day, purpose, inputTokens: 0, outputTokens: 0, audioMs: 0, chars: 0, ...d,
+  });
+
+  it('prices tokens, audio and characters', () => {
+    expect(costOf(row('2026-12-14', 'chat', { inputTokens: 1_000_000, outputTokens: 500_000 }), prices)).toBeCloseTo(6);
+    expect(costOf(row('2026-12-14', 'speech_to_text', { audioMs: 120_000 }), prices)).toBeCloseTo(0.012);
+    expect(costOf(row('2026-12-14', 'voice', { chars: 2000 }), prices)).toBeCloseTo(0.6);
+  });
+
+  it('without a price, the cost is unknown rather than zero', () => {
+    const none = { inputPerMTok: null, outputPerMTok: null, sttPerMin: null, voicePer1kChars: null, dailyLimit: null };
+    expect(costOf(row('2026-12-14', 'chat', { inputTokens: 500 }), none)).toBeNull();
+    expect(costOf(row('2026-12-14', 'chat'), none)).toBe(0);
+  });
+
+  it('sums today, the last 7 days and this month', () => {
+    const rows = [
+      row('2026-12-14', 'chat', { inputTokens: 1_000_000 }),
+      row('2026-12-14', 'voice', { chars: 1000 }),
+      row('2026-12-08', 'chat', { inputTokens: 1_000_000 }),
+      row('2026-12-07', 'chat', { inputTokens: 1_000_000 }),
+      row('2026-11-30', 'chat', { inputTokens: 1_000_000 }),
+    ];
+    const s = summarizeUsage(rows, prices, '2026-12-14');
+    expect(s.today.dollars).toBeCloseTo(2.3);
+    expect(s.week.dollars).toBeCloseTo(4.3);
+    expect(s.month.dollars).toBeCloseTo(6.3);
+    expect(s.byPurpose.map((p) => p.purpose)).toEqual(['chat', 'voice']);
+  });
+
+  it('localDay is the local calendar date', () => {
+    expect(localDay(new Date(2026, 11, 14, 23, 59).getTime())).toBe('2026-12-14');
+    expect(localDay(new Date(2026, 0, 5, 0, 1).getTime())).toBe('2026-01-05');
+  });
+
+  it('meteredLlm records usage once and passes events through', async () => {
+    const events: LlmStreamEvent[] = [{ type: 'token', token: 'Hi' }, { type: 'done', usage: { inputTokens: 5, outputTokens: 2 } }];
+    const inner = { id: 'x', async *completeStream() { yield* events; } };
+    const record = vi.fn();
+    const seen: LlmStreamEvent[] = [];
+    for await (const e of meteredLlm(inner as never, 'memory', record).completeStream({ messages: [] })) seen.push(e);
+    expect(seen).toEqual(events);
+    expect(record).toHaveBeenCalledExactlyOnceWith('memory', { inputTokens: 5, outputTokens: 2 });
+  });
+
+  it('memory adds usage up per day and purpose', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lyla-usage-'));
+    const store = new MemoryStore(path.join(dir, 'm.db'));
+    try {
+      store.addUsage('2026-12-14', 'chat', { inputTokens: 10, outputTokens: 2 });
+      store.addUsage('2026-12-14', 'chat', { inputTokens: 5 });
+      store.addUsage('2026-12-13', 'voice', { chars: 40 });
+      expect(store.usageRows('2026-12-14')).toEqual([row('2026-12-14', 'chat', { inputTokens: 15, outputTokens: 2 })]);
+      expect(store.usageRows('2026-12-01')).toHaveLength(2);
+    } finally {
+      closeAllMemoryStores();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

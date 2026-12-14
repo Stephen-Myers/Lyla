@@ -1,3 +1,4 @@
+import type { UsageDelta, UsagePurpose, UsageRow } from './usage';
 import { nanoid } from 'nanoid';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -147,6 +148,17 @@ const SCHEMA = [
   CREATE TABLE meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
+  );
+  `,
+  `
+  CREATE TABLE usage_daily (
+    day TEXT NOT NULL,
+    purpose TEXT NOT NULL,
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    audio_ms INTEGER NOT NULL DEFAULT 0,
+    chars INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, purpose)
   );
   `,
 ];
@@ -917,6 +929,28 @@ export class MemoryStore {
   }
 
   // -------------------------------------------------------------- helpers
+
+  /** Add to a day's usage totals for one purpose. Totals only, never content. */
+  addUsage(day: string, purpose: UsagePurpose, d: UsageDelta): void {
+    this.db
+      .prepare(
+        `INSERT INTO usage_daily (day, purpose, input_tokens, output_tokens, audio_ms, chars) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(day, purpose) DO UPDATE SET input_tokens = input_tokens + excluded.input_tokens,
+           output_tokens = output_tokens + excluded.output_tokens, audio_ms = audio_ms + excluded.audio_ms,
+           chars = chars + excluded.chars`,
+      )
+      .run(day, purpose, d.inputTokens ?? 0, d.outputTokens ?? 0, Math.round(d.audioMs ?? 0), d.chars ?? 0);
+  }
+
+  usageRows(fromDay: string): UsageRow[] {
+    return this.db
+      .prepare(
+        `SELECT day, purpose, input_tokens AS inputTokens, output_tokens AS outputTokens, audio_ms AS audioMs, chars
+         FROM usage_daily WHERE day >= ? ORDER BY day, purpose`,
+      )
+      .all(fromDay)
+      .map((r) => ({ ...(r as unknown as UsageRow) }));
+  }
 
   getMeta(key: string): string | null {
     const row = this.db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as { value: string } | undefined;

@@ -176,6 +176,16 @@ export interface MemoryConfig {
 }
 
 /** The always-on-top overlay and when LYLA keeps quiet. */
+/** Prices the user enters for the cost meter. Null = not priced. */
+export interface UsageConfig {
+  inputPerMTok: number | null;
+  outputPerMTok: number | null;
+  sttPerMin: number | null;
+  voicePer1kChars: number | null;
+  /** Dollars per day; once reached she stops speaking up on her own until tomorrow. */
+  dailyLimit: number | null;
+}
+
 export interface CompanionConfig {
   overlay: boolean;
   /** Process names that may be fullscreen without making LYLA quiet, e.g. an emulator. */
@@ -259,6 +269,7 @@ export interface LylaConfig {
   vision: VisionConfig;
   memory: MemoryConfig;
   companion: CompanionConfig;
+  usage: UsageConfig;
   /** Keyed by plugin id. */
   plugins: Record<string, PluginConfigEntry>;
 }
