@@ -109,7 +109,7 @@ describe('voice config', () => {
     const merged = mergeConfig({ voice: { sttProvider: 'whisper' } as never });
     expect(merged.voice.sttProvider).toBe('none');
     expect(merged.voice.sttBaseUrl).toBe('https://api.openai.com/v1');
-    expect(merged.voice.sttModel).toBe('gpt-4o-mini-transcribe');
+    expect(merged.voice.sttModel).toBe('gpt-transcribe');
   });
 });
 

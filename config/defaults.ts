@@ -31,7 +31,7 @@ export const DEFAULT_CONFIG: LylaConfig = {
     sttProvider: 'none',
     sttBaseUrl: 'https://api.openai.com/v1',
     sttApiKey: '',
-    sttModel: 'gpt-4o-mini-transcribe',
+    sttModel: 'gpt-transcribe',
     voiceId: '',
     apiKey: '',
     modelId: 'eleven_multilingual_v2',
