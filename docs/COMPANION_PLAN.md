@@ -206,6 +206,8 @@ TRIGGER  →  GATE  →  LOOK  →  DECIDE  →  DELIVER  →  LEARN
 - **Learn**: if you reply, she counts it as engagement. If you dismiss or say "not now", that topic's weight drops. These reactions are stored as feedback facts.
 - **"Random" topics** come from memory: open threads in episodes ("how's the Japanese going?"), your interests, and the date or time. **This is why memory comes before proactivity.**
 
+**Status (Phase 5, 2026-12-13):** the proactive loop and local glances are built to `docs/superpowers/specs/2026-12-13-proactive-engine-design.md`. Triggers: app switch, long stretch, error title, back from away, morning/evening, musings from memory. The gate covers quiet mode, busy, chatting, typing, budget and topic cooldowns. A glance goes to `gemma4:12b` on Ollama, which decides whether to speak; only when it says yes does the main model write the remark from one line. Screenshots never leave the PC. Replies and brush-offs adjust a weight per trigger kind. The Proactivity slider is in Settings → Personality, and the local model in Settings → Companion. Rules are in `core/proactiveRules.ts`, with tests in `tests/proactive.test.ts`. Not built yet: the $/day cost meter, quiet hours, and keeping the budget across restarts.
+
 **Cost control:** a model routing table (main model for conversation; a small model for gating, summaries, and fact extraction; local embeddings), prompt caching, and a **$/day meter** in Settings.
 
 ---
@@ -219,13 +221,13 @@ TRIGGER  →  GATE  →  LOOK  →  DECIDE  →  DELIVER  →  LEARN
 | **2. Memory v2** ✅ | SQLite with JSON migration, saved conversations, token-budgeted context with a rolling summary, episodes, fact extraction with dedupe and a review queue, hybrid retrieval, brain panel, consolidation job and decay (rollups and import deferred, see Part 2) | Done 2026-12-07 | 1 |
 | **3. Companion shell** ✅ | Overlay window on any monitor, tray, quiet mode (fullscreen, mic, Do Not Disturb), power pauses, sandbox and CSP, icon, installer, auto-update. Auto-start, hide-to-tray and code signing dropped by choice (see Part 3) | Done 2026-12-11 | 0 |
 | **4. Voice** | Push-to-talk STT, sentence-by-sentence TTS, barge-in, playback events driving the avatar, then VAD | Push-to-talk, sentence TTS, barge-in, playback events built 2026-12-12; VAD next | 3 |
-| **5. Proactive engine** | Triggers, gate, change detection, local ambient vision, decide/deliver/learn loop, cost meter | 2 weeks | 2, 3 |
+| **5. Proactive engine** | Triggers, gate, change detection, local ambient vision, decide/deliver/learn loop, cost meter | Proactive loop and local glances built 2026-12-13; cost meter next | 2, 3 |
 | **6. Avatar** | VRM character, lip sync, expressions, idle animations, low-power mode | 2+ weeks | 3, 4 |
 
 Phase 0 and Phase 1 are cheap and make everything after them cheaper to run. Memory comes before proactivity because she needs something to talk about. The overlay comes before the avatar because the avatar needs a place to live.
 
 ### Decisions needed from you
-1. **Ambient vision: local or cloud?** A local model is free and private but less sharp. Cloud is better but costs money per look.
+1. ~~**Ambient vision: local or cloud?**~~ Local: `gemma4:12b` looks and decides, the main model writes the line (2026-12-13).
 2. **How freely she saves memories:** auto, auto except sensitive facts, or always ask.
 3. **Avatar:** VRM 3D, Live2D 2D, or keep the holographic orb.
 4. **Main chat model and provider.** This decides whether one-call vision and prompt caching apply.
