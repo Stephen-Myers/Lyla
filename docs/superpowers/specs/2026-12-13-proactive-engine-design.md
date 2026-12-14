@@ -78,7 +78,7 @@ Each trigger has a kind (used for learning) and a topic key (used for cooldowns)
 
 For `error_title`, the same title never fires twice in a session.
 
-For **musings**, she picks a topic from memory: an open thread from a recent episode, or a fact. She prefers items she hasn't raised before, and that choice is the topic key.
+For **musings**, she picks a topic from memory: an open thread from a recent episode, or a fact that isn't marked sensitive. She prefers items she hasn't raised before, and that choice is the topic key.
 
 ### Gate (no model call): drop the trigger unless all of these hold
 
@@ -100,7 +100,7 @@ Triggers are never queued. If the gate says no, that moment is gone.
 - She captures the active window, using the same privacy checks as `captureActiveWindow()`: vision enabled, not paused, display and app exclusions. If capture isn't allowed, or `companion.localModel` is empty, the trigger goes ahead **without** an image, using the app name and title.
 - **She doesn't use the cloud vision provider** and doesn't touch the chat's "latest visual context". This needs a new capture path in `ScreenManager` that skips `interpret()`. While she glances, the vision indicator shows LOOKING, as it does for on-demand looks.
 - **Change check:** keep a small grayscale thumbnail of the last glance per app. If the new one is nearly the same (a tolerant pixel compare, not the exact `hash`), drop the trigger.
-- The image is downscaled before it goes to gemma, to about 1280 px wide, JPEG.
+- The image is downscaled before it goes to gemma, using the existing prepared-image step (1600 px longest edge, JPEG).
 
 ### Decide (local, gemma4)
 
@@ -141,7 +141,7 @@ The only thing about the screen that reaches the cloud is `about`, one line. No 
 - Each trigger kind has a weight, default 1.0, clamped to the range 0.2–1.0. Weights are stored in the memory `meta` table under one key (for example `proactive_weights`, as JSON).
 - **You reply within 3 min:** +0.1.
 - **No reply within 3 min:** −0.05.
-- **A reply that brushes her off within 3 min** ("not now", "later", "stop", "shh", "be quiet", "not interested"; a simple phrase match): −0.3, and that topic key gets a 24 h cooldown.
+- **A reply that brushes her off within 3 min** ("not now", "later", "stop", "shh", "be quiet", "not interested"; a simple phrase match, and only for replies of 6 words or fewer, so "I'll fix it later" in a longer reply doesn't count): −0.3, and that topic key gets a 24 h cooldown.
 - The weight is the chance the gate lets that kind through. A kind she keeps getting brushed off on fades to about 1 in 5, and comes back as you engage again.
 - "Topics already raised" (for musings) are stored in `meta` too.
 
