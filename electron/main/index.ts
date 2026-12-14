@@ -334,6 +334,7 @@ function registerIpc(): void {
   });
 
   ipcMain.handle(IPC.GET_STORAGE, () => janitor?.usage() ?? []);
+  ipcMain.handle(IPC.GET_USAGE, () => assistant?.getUsage() ?? null);
   ipcMain.handle(IPC.CLEAR_STORAGE, (_event, id: string) => janitor?.clear(id) ?? []);
 
   ipcMain.handle(IPC.GET_SNAPSHOT, () => assistant?.getSnapshot() ?? null);

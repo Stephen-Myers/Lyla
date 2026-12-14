@@ -186,6 +186,50 @@ export interface UsageConfig {
   dailyLimit: number | null;
 }
 
+/** What she has used of paid services, by purpose. */
+export type UsagePurpose = 'chat' | 'memory' | 'remarks' | 'plugins' | 'vision' | 'speech_to_text' | 'voice';
+
+export interface UsageDelta {
+  inputTokens?: number;
+  outputTokens?: number;
+  audioMs?: number;
+  chars?: number;
+}
+
+/** One day's totals for one purpose. */
+export interface UsageRow {
+  day: string;
+  purpose: UsagePurpose;
+  inputTokens: number;
+  outputTokens: number;
+  audioMs: number;
+  chars: number;
+}
+
+export interface UsageTotal {
+  /** Dollars for the priced parts, or null when something was used and nothing of it has a price. */
+  dollars: number | null;
+  /** Some usage had no price, so dollars leaves it out. */
+  unpriced: boolean;
+  inputTokens: number;
+  outputTokens: number;
+  audioMs: number;
+  chars: number;
+}
+
+export interface UsageSummary {
+  today: UsageTotal;
+  week: UsageTotal;
+  month: UsageTotal;
+  byPurpose: Array<UsageTotal & { purpose: UsagePurpose }>;
+}
+
+/** Settings → Usage: the totals plus the prices they were priced with. */
+export interface UsageReport {
+  summary: UsageSummary;
+  prices: UsageConfig;
+}
+
 export interface CompanionConfig {
   overlay: boolean;
   /** Process names that may be fullscreen without making LYLA quiet, e.g. an emulator. */
@@ -381,6 +425,7 @@ export const IPC = {
   CONFIRM_CLOSED: 'lyla:confirm-closed',
   RUN_COMMAND: 'lyla:run-command',
   GET_STORAGE: 'lyla:get-storage',
+  GET_USAGE: 'lyla:get-usage',
   MEMORY: 'lyla:memory',
   BRAIN: 'lyla:brain',
   CLEAR_STORAGE: 'lyla:clear-storage',

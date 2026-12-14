@@ -12,6 +12,7 @@ import {
   type BrainRequest,
   type BrainSnapshot,
   type StorageUsage,
+  type UsageReport,
   type SystemTelemetry,
   type UiMode,
   type VoiceClip,
@@ -49,6 +50,7 @@ export interface LylaBridge {
   uninstallPlugin: (id: string) => Promise<PluginInstallResult>;
   onPluginsChanged: (cb: (plugins: PluginInfo[]) => void) => () => void;
   getStorage: () => Promise<StorageUsage[]>;
+  getUsage: () => Promise<UsageReport | null>;
   memory: <T = unknown>(request: BrainRequest) => Promise<T>;
   onBrain: (cb: (snapshot: BrainSnapshot) => void) => () => void;
   clearStorage: (id: string) => Promise<StorageUsage[]>;
@@ -139,6 +141,7 @@ const bridge: LylaBridge = {
   installPlugin: () => ipcRenderer.invoke(IPC.INSTALL_PLUGIN),
   uninstallPlugin: (id) => ipcRenderer.invoke(IPC.UNINSTALL_PLUGIN, id),
   getStorage: () => ipcRenderer.invoke(IPC.GET_STORAGE),
+  getUsage: () => ipcRenderer.invoke(IPC.GET_USAGE),
   memory: (request) => ipcRenderer.invoke(IPC.MEMORY, request),
   onBrain: (cb) => {
     const listener = (_event: IpcRendererEvent, snapshot: BrainSnapshot) => cb(snapshot);

@@ -17,7 +17,7 @@ import type {
   UiMode,
 } from '../shared/types';
 import { createLlmProvider, type LLMProvider, type LlmMessage } from '../ai/llm/provider';
-import { createVisionProvider } from '../vision/understand/provider';
+import { createVisionProvider, type VisionProvider } from '../vision/understand/provider';
 import { formatVisualContextForPrompt } from '../vision/context';
 import {
   createVoiceProvider,
@@ -49,6 +49,7 @@ import { ProactiveEngine } from './proactive';
 import { decideLocally } from './proactiveModel';
 import type { ActivitySample } from './proactiveRules';
 import { completeText } from './consolidation';
+import { localDay, meteredLlm, meteredVision, summarizeUsage, type UsageDelta, type UsagePurpose, type UsageSummary } from './usage';
 
 /**
  * Tokens of recent conversation sent verbatim each step. Older messages are
@@ -72,6 +73,11 @@ const RESTORE_MESSAGES = 40;
  * in the conversation as the capture tool's result.
  */
 export const VISUAL_CONTEXT_MAX_AGE_MS = 2 * 60_000;
+
+/** Runs on this PC (Ollama, a localhost server, or the offline mock), so costs nothing. */
+function isLocalLlm(llm: LylaConfig['llm']): boolean {
+  return llm.provider === 'ollama' || llm.provider === 'mock' || /\/\/(localhost|127\.|\[::1\])/.test(llm.baseUrl ?? '');
+}
 
 /** States in which she is doing something, so she shouldn't speak up. */
 const ACTIVE_STATES = new Set<AssistantState>(['listening', 'thinking', 'speaking', 'working']);
@@ -171,7 +177,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   constructor(config: LylaConfig, options: AssistantOptions = {}) {
     super();
     this.config = config;
-    this.llm = createLlmProvider(config.llm);
+    this.llm = this.metered(createLlmProvider(config.llm), 'chat');
     this.voice = createVoiceProvider(config.voice);
     this.stt = createSpeechToTextProvider(config.voice, config.llm);
     this.memory = new MemoryStore(options.memoryPath, { legacyJson: options.legacyMemoryFiles });
@@ -192,7 +198,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       });
     registerBuiltinTools(this.tools, this.memory);
     registerVisionTools(this.tools, this.screens);
-    this.screens.setVision(createVisionProvider(config.llm, config.vision));
+    this.screens.setVision(this.meteredVision(createVisionProvider(config.llm, config.vision)));
     this.screens.on('VisualContextUpdated', () => this.emitSnapshot());
     this.screens.on('ScreenChanged', () => this.emitSnapshot());
     this.screens.on('WindowChanged', () => this.emitSnapshot());
@@ -211,7 +217,8 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     this.proactive = new ProactiveEngine({
       settings: () => ({
         // The offline mock brain can't write a remark.
-        proactivity: this.config.llm.provider === 'mock' ? 0 : this.config.personality.proactivity,
+        proactivity:
+          this.config.llm.provider === 'mock' || this.overSpendLimit() ? 0 : this.config.personality.proactivity,
         localModel: this.config.companion.localModel,
         ollamaUrl: this.config.memory.ollamaUrl,
         userName: this.config.user.preferredName || this.config.user.name,
@@ -222,7 +229,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       decide: decideLocally,
       write: (about, signal) =>
         completeText(
-          this.llm,
+          this.metered(this.llm, 'remarks'),
           [
             {
               role: 'system',
@@ -310,8 +317,8 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       },
       getLlmConfig: () => this.config.llm,
       getVisionConfig: () => this.config.vision,
-      createLlm: () => createLlmProvider(this.config.llm),
-      createVision: () => createVisionProvider(this.config.llm, this.config.vision),
+      createLlm: () => this.metered(createLlmProvider(this.config.llm), 'plugins'),
+      createVision: () => this.meteredVision(createVisionProvider(this.config.llm, this.config.vision)),
       notify: (notification) => this.announce({ ...notification, pluginId: id }),
       snapshotChanged: () => this.schedulePluginSnapshot(id),
       registerMockIntentRouter: (router) => registerMockIntentRouter(router),
@@ -445,6 +452,49 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     return this.config;
   }
 
+  /** Today, the last 7 days and this month, priced with the user's prices. */
+  getUsage(): { summary: UsageSummary; prices: LylaConfig['usage'] } {
+    const now = Date.now();
+    const d = new Date(now);
+    const from = localDay(Math.min(new Date(d.getFullYear(), d.getMonth(), 1).getTime(), now - 6 * 86_400_000));
+    const summary = summarizeUsage(this.memory.usageRows(from), this.config.usage, localDay(now));
+    return { summary, prices: this.config.usage };
+  }
+
+  private metered(llm: LLMProvider, purpose: UsagePurpose): LLMProvider {
+    return meteredLlm(llm, purpose, (p, usage) => this.recordUsage(p, usage));
+  }
+
+  private meteredVision(vision: VisionProvider): VisionProvider {
+    return meteredVision(vision, 'vision', (p, usage) => this.recordUsage(p, usage));
+  }
+
+  private recordUsage(purpose: UsagePurpose, delta: UsageDelta): void {
+    const tokens = purpose !== 'voice' && purpose !== 'speech_to_text';
+    // Local models cost nothing to run, so they stay off the bill.
+    if (tokens && isLocalLlm(this.config.llm)) return;
+    try {
+      this.memory.addUsage(localDay(Date.now()), purpose, delta);
+    } catch (error) {
+      logger.warn('usage', 'Could not record usage', error);
+      return;
+    }
+    if (!this.overSpendLimit()) return;
+    const today = localDay(Date.now());
+    if (this.memory.getMeta('usage_limit_noted') === today) return;
+    this.memory.setMeta('usage_limit_noted', today);
+    void this.pushAssistant("I've reached today's spending limit, so I'll stay quiet until tomorrow unless you talk to me.");
+  }
+
+  /** Today's priced spend has reached the daily limit. */
+  private overSpendLimit(): boolean {
+    const limit = this.config.usage.dailyLimit;
+    if (limit == null) return false;
+    const today = localDay(Date.now());
+    const dollars = summarizeUsage(this.memory.usageRows(today), this.config.usage, today).today.dollars;
+    return dollars != null && dollars >= limit;
+  }
+
   setConfig(config: LylaConfig): void {
     const previous = this.config.plugins;
     const memoryBefore = this.config.memory;
@@ -453,12 +503,12 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       this.memory.setEmbedder(createEmbedder(config.memory));
       this.emitBrain();
     }
-    this.llm = createLlmProvider(config.llm);
+    this.llm = this.metered(createLlmProvider(config.llm), 'chat');
     this.voice = createVoiceProvider(config.voice);
     this.stt = createSpeechToTextProvider(config.voice, config.llm);
     this.permissions.update(config.permissions);
     this.screens.setConfig(config.vision);
-    this.screens.setVision(createVisionProvider(config.llm, config.vision));
+    this.screens.setVision(this.meteredVision(createVisionProvider(config.llm, config.vision)));
     logger.configure(config.logging);
     let enabledChanged = false;
     for (const id of new Set([...Object.keys(previous), ...Object.keys(config.plugins)])) {
@@ -663,6 +713,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
           speed: this.config.personality.speakingSpeed,
           signal,
         });
+        this.recordUsage('voice', { chars: text.length });
         if (signal.aborted || !audio.bytes.length) continue;
         this.audioPlaying = true;
         this.setState('speaking');
@@ -737,6 +788,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     let text: string;
     try {
       text = await this.stt.transcribe(checked.bytes, checked.mimeType, hearing.signal);
+      this.recordUsage('speech_to_text', { audioMs: checked.durationMs });
     } catch (error) {
       if (this.hearing !== hearing) return;
       this.hearing = null;
@@ -1096,7 +1148,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     const llm = this.config.llm;
     if (llm.provider === 'mock') return null;
     const model = this.config.memory.backgroundModel.trim();
-    return model ? createLlmProvider({ ...llm, model }) : this.llm;
+    return this.metered(model ? createLlmProvider({ ...llm, model }) : this.llm, 'memory');
   }
 
   private learnInBackground(): void {

@@ -11,6 +11,7 @@ import type {
 import type { LoadedPlugin } from '../plugins';
 import { PluginsSection } from './PluginsSection';
 import { StorageSection } from './StorageSection';
+import { UsageSection } from './UsageSection';
 import { DEFAULT_MODELS, modelLooksInvalidForProvider } from '../../../config/llmDefaults';
 
 export function SettingsModal({
@@ -673,6 +674,8 @@ export function SettingsModal({
             onPluginsChanged={onPluginsChanged}
           />
 
+          <UsageSection prices={draft.usage} onChange={(usage) => setDraft({ ...draft, usage })} />
+
           <StorageSection />
         </div>
 
@@ -698,6 +701,7 @@ export function SettingsModal({
                   allowFullscreenApps: draft.companion.allowFullscreenApps,
                   localModel: draft.companion.localModel,
                 } as LylaConfig['companion'],
+                usage: draft.usage,
                 plugins: draft.plugins,
               })
             }

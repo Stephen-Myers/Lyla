@@ -67,7 +67,7 @@ export function createSpeechToTextProvider(voice: VoiceConfig, llm: LlmConfig): 
 }
 
 export type ClipCheck =
-  | { ok: true; bytes: Uint8Array; mimeType: string }
+  | { ok: true; bytes: Uint8Array; mimeType: string; durationMs: number }
   | { ok: false; reason: 'too-short' | 'invalid' | 'error'; message: string };
 
 /** A clip arriving from the renderer over IPC: check it before it goes anywhere. */
@@ -81,5 +81,5 @@ export function checkClip(clip: unknown): ClipCheck {
   }
   if (!(c.bytes instanceof Uint8Array) || c.bytes.length === 0 || c.bytes.length > MAX_CLIP_BYTES) return invalid;
   if (typeof c.mimeType !== 'string' || !c.mimeType.startsWith('audio/')) return invalid;
-  return { ok: true, bytes: c.bytes, mimeType: c.mimeType };
+  return { ok: true, bytes: c.bytes, mimeType: c.mimeType, durationMs: typeof c.durationMs === 'number' ? c.durationMs : 0 };
 }

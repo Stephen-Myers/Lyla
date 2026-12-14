@@ -1,43 +1,8 @@
 import type { LLMProvider, LlmUsage } from '../ai/llm/provider';
 import type { VisionProvider } from '../vision/understand/provider';
-import type { UsageConfig } from '../shared/types';
+import type { UsageConfig, UsageDelta, UsagePurpose, UsageRow, UsageSummary, UsageTotal } from '../shared/types';
 
-export type UsagePurpose = 'chat' | 'memory' | 'remarks' | 'plugins' | 'vision' | 'speech_to_text' | 'voice';
-
-export interface UsageDelta {
-  inputTokens?: number;
-  outputTokens?: number;
-  audioMs?: number;
-  chars?: number;
-}
-
-/** One day's totals for one purpose. */
-export interface UsageRow {
-  day: string;
-  purpose: UsagePurpose;
-  inputTokens: number;
-  outputTokens: number;
-  audioMs: number;
-  chars: number;
-}
-
-export interface UsageTotal {
-  /** Dollars for the priced parts, or null when something was used and nothing of it has a price. */
-  dollars: number | null;
-  /** Some usage had no price, so dollars leaves it out. */
-  unpriced: boolean;
-  inputTokens: number;
-  outputTokens: number;
-  audioMs: number;
-  chars: number;
-}
-
-export interface UsageSummary {
-  today: UsageTotal;
-  week: UsageTotal;
-  month: UsageTotal;
-  byPurpose: Array<UsageTotal & { purpose: UsagePurpose }>;
-}
+export type { UsageDelta, UsagePurpose, UsageRow, UsageSummary, UsageTotal };
 
 /** YYYY-MM-DD in local time. */
 export function localDay(now: number): string {

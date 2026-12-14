@@ -2,9 +2,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_CONFIG } from '../config/defaults';
+import { DEFAULT_CONFIG, mergeConfig } from '../config/defaults';
+import { LylaAssistant } from '../core/assistant';
 import { createLlmProvider, type LlmStreamEvent } from '../ai/llm/provider';
-import type { LlmConfig } from '../shared/types';
+import type { LlmConfig, LylaConfig } from '../shared/types';
 import { closeAllMemoryStores, MemoryStore } from '../core/memory';
 import { costOf, localDay, meteredLlm, summarizeUsage, type UsagePurpose, type UsageRow } from '../core/usage';
 import { createVisionProvider } from '../vision/understand/provider';
@@ -159,5 +160,48 @@ describe('the meter', () => {
       closeAllMemoryStores();
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('in the assistant', () => {
+  const completed = sse([
+    { type: 'response.output_text.delta', delta: 'Hello!' },
+    { type: 'response.completed', response: { output: [], usage: { input_tokens: 1000, output_tokens: 100 } } },
+  ]);
+  const make = (usage: Partial<LylaConfig['usage']> = {}) => {
+    vi.stubGlobal('fetch', async () => new Response(completed, { status: 200 }));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lyla-usage-a-'));
+    const config = structuredClone(DEFAULT_CONFIG);
+    config.llm = { ...config.llm, provider: 'openai', model: 'gpt-6-luna', apiKey: 'k' };
+    config.memory = { ...config.memory, autoLearn: false };
+    config.voice = { ...config.voice, ttsProvider: 'none' };
+    config.usage = { ...config.usage, ...usage };
+    return new LylaAssistant(config, { memoryPath: path.join(dir, 'mem.json') });
+  };
+  afterEach(() => closeAllMemoryStores());
+
+  it('mergeConfig gives empty prices and no limit', () => {
+    expect(mergeConfig({}).usage).toEqual({
+      inputPerMTok: null, outputPerMTok: null, sttPerMin: null, voicePer1kChars: null, dailyLimit: null,
+    });
+  });
+
+  it('a chat reply is counted under chat', async () => {
+    const a = make();
+    await a.chat('hi');
+    const { summary } = a.getUsage();
+    expect(summary.today).toMatchObject({ inputTokens: 1000, outputTokens: 100, dollars: null });
+    expect(summary.byPurpose.map((p) => p.purpose)).toEqual(['chat']);
+  });
+
+  it('reaching the daily limit stops remarks and says so once', async () => {
+    const a = make({ inputPerMTok: 10, outputPerMTok: 10, dailyLimit: 0.005 });
+    const engine = (a as unknown as { proactive: { deps: { settings(): { proactivity: number } } } }).proactive;
+    expect(engine.deps.settings().proactivity).toBeGreaterThan(0);
+    await a.chat('hi');
+    await a.chat('again');
+    expect(engine.deps.settings().proactivity).toBe(0);
+    const notes = a.getSnapshot().messages.filter((m) => /spending limit/i.test(m.content));
+    expect(notes).toHaveLength(1);
   });
 });
