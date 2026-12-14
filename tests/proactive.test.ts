@@ -11,6 +11,7 @@ import {
   type GateInput,
   type ProactiveTrigger,
 } from '../core/proactiveRules';
+import { decideLocally, decidePrompt, type DecideInput } from '../core/proactiveModel';
 
 const MIN = 60_000;
 const at = (h: number, m = 0) => new Date(2026, 11, 13, h, m).getTime();
@@ -207,5 +208,88 @@ describe('proactive rules', () => {
       'fact:likes coffee',
     );
     expect(pickMusingTopic(['a'], ['b'], new Set(['thread:a', 'fact:b']))).toBeNull();
+  });
+});
+
+describe('local decision', () => {
+  const input: DecideInput = {
+    trigger: {
+      kind: 'error_title',
+      topic: 'code:Build failed - code',
+      app: 'code',
+      title: 'Build failed - code',
+      detail: 'error in the window title: Build failed - code',
+      glance: true,
+    },
+    image: { bytes: new Uint8Array([1, 2, 3]), mimeType: 'image/jpeg' },
+    localTime: 'Sunday 13 December, 13:05',
+    userName: 'Sam',
+    facts: ['works in TypeScript'],
+    recentRemarks: [{ text: 'Nice playlist.', agoMin: 30 }],
+  };
+
+  function fakeFetch(content: string, status = 200) {
+    const calls: Array<{ url: string; body: Record<string, any> }> = [];
+    const fn = (async (url: string, init: RequestInit) => {
+      calls.push({ url: String(url), body: JSON.parse(String(init.body)) });
+      return new Response(status === 200 ? JSON.stringify({ message: { content } }) : 'model not found', { status });
+    }) as unknown as typeof fetch;
+    return { fn, calls };
+  }
+  const opts = (fn: typeof fetch) => ({ baseUrl: 'http://127.0.0.1:11434/v1/', model: 'gemma4:12b', fetch: fn });
+
+  it('posts to /api/chat with keep_alive 1m, no streaming, a schema and the image', async () => {
+    const { fn, calls } = fakeFetch('{"speak":false,"about":""}');
+    await decideLocally(input, opts(fn));
+    expect(calls[0]!.url).toBe('http://127.0.0.1:11434/api/chat');
+    const body = calls[0]!.body;
+    expect(body).toMatchObject({ model: 'gemma4:12b', stream: false, keep_alive: '1m' });
+    expect(body.format.type).toBe('object');
+    expect(body.messages[0].images[0]).toBe(Buffer.from([1, 2, 3]).toString('base64'));
+  });
+
+  it('sends no images key when there is no image', async () => {
+    const { fn, calls } = fakeFetch('{"speak":false,"about":""}');
+    await decideLocally({ ...input, image: null }, opts(fn));
+    expect('images' in calls[0]!.body.messages[0]).toBe(false);
+  });
+
+  it('returns the decision', async () => {
+    const { fn } = fakeFetch('{"speak":true,"about":"the build failed on a missing price field"}');
+    await expect(decideLocally(input, opts(fn))).resolves.toEqual({
+      speak: true,
+      about: 'the build failed on a missing price field',
+    });
+  });
+
+  it('treats speak with a blank about as quiet', async () => {
+    const { fn } = fakeFetch('{"speak":true,"about":"  "}');
+    await expect(decideLocally(input, opts(fn))).resolves.toEqual({ speak: false, about: '' });
+  });
+
+  it('throws on HTTP 404 (model not pulled), on non-JSON content, on a missing speak and on a network error', async () => {
+    await expect(decideLocally(input, opts(fakeFetch('', 404).fn))).rejects.toThrow(/404/);
+    await expect(decideLocally(input, opts(fakeFetch('sure, say hi').fn))).rejects.toThrow();
+    await expect(decideLocally(input, opts(fakeFetch('{"about":"x"}').fn))).rejects.toThrow();
+    const down = (async () => {
+      throw new TypeError('fetch failed');
+    }) as unknown as typeof fetch;
+    await expect(decideLocally(input, opts(down))).rejects.toThrow(/fetch failed/);
+  });
+
+  it('the prompt carries the trigger, app, title, time, name, facts and recent remarks, and says quiet is normal', () => {
+    const prompt = decidePrompt(input);
+    for (const part of [
+      input.trigger.detail,
+      'code',
+      'Build failed - code',
+      input.localTime,
+      'Sam',
+      'works in TypeScript',
+      'Nice playlist.',
+    ]) {
+      expect(prompt).toContain(part);
+    }
+    expect(prompt).toMatch(/quiet/i);
   });
 });
