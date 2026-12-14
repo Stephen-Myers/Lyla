@@ -58,6 +58,7 @@ export class AnthropicVisionProvider implements VisionProvider {
     }
     const json = (await response.json()) as {
       content?: Array<{ type?: string; text?: string }>;
+      usage?: { input_tokens?: number; output_tokens?: number };
     };
     const text =
       json.content?.filter((block) => block.type === 'text').map((block) => block.text ?? '').join('\n') ?? '';
@@ -66,6 +67,7 @@ export class AnthropicVisionProvider implements VisionProvider {
       source: 'model',
       providerId: this.id,
       model: this.model,
+      ...(json.usage ? { usage: { inputTokens: json.usage.input_tokens ?? 0, outputTokens: json.usage.output_tokens ?? 0 } } : {}),
     };
   }
 }

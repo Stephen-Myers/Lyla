@@ -1,4 +1,5 @@
 import type { LlmConfig, VisionConfig } from '../../shared/types';
+import type { LlmUsage } from '../../ai/llm/provider';
 import type { PreparedImage, VisionModelReading } from '../context';
 import { AnthropicVisionProvider } from './anthropic';
 import { OpenAiVisionProvider } from './openai';
@@ -19,6 +20,8 @@ export interface VisionReadingResult {
   source: 'model' | 'metadata';
   providerId: string;
   model: string;
+  /** Tokens billed, when the provider reports them. */
+  usage?: LlmUsage;
 }
 
 /**

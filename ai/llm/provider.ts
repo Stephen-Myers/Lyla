@@ -30,8 +30,15 @@ export interface LlmToolSpec {
   parameters: Record<string, unknown>;
 }
 
+export interface LlmUsage {
+  inputTokens: number;
+  outputTokens: number;
+}
+
 export interface LlmStreamEvent {
   type: 'token' | 'tool_call' | 'done' | 'error';
+  /** Tokens billed for this call, on the done event, when the provider reports them. */
+  usage?: LlmUsage;
   token?: string;
   toolCall?: LlmToolCall;
   error?: string;
@@ -128,6 +135,7 @@ class OpenAiCompatibleProvider implements LLMProvider {
       messages: request.messages.map((m) => serializeOpenAiMessage(m)),
       ...openAiTokenFields(base, this.config.maxTokens, this.config.temperature),
       stream: true,
+      stream_options: { include_usage: true },
     };
 
     if (request.tools?.length) {
@@ -174,6 +182,7 @@ class OpenAiCompatibleProvider implements LLMProvider {
     const decoder = new TextDecoder();
     let buffer = '';
     const toolCalls = new Map<number, { id: string; name: string; arguments: string }>();
+    let usage: LlmUsage | undefined;
 
     while (true) {
       const { done, value } = await reader.read();
@@ -189,11 +198,12 @@ class OpenAiCompatibleProvider implements LLMProvider {
           for (const call of toolCalls.values()) {
             yield { type: 'tool_call', toolCall: call };
           }
-          yield { type: 'done' };
+          yield { type: 'done', ...(usage ? { usage } : {}) };
           return;
         }
         try {
           const json = JSON.parse(data) as {
+            usage?: { prompt_tokens?: number; completion_tokens?: number } | null;
             choices?: Array<{
               delta?: {
                 content?: string;
@@ -205,6 +215,7 @@ class OpenAiCompatibleProvider implements LLMProvider {
               };
             }>;
           };
+          if (json.usage) usage = { inputTokens: json.usage.prompt_tokens ?? 0, outputTokens: json.usage.completion_tokens ?? 0 };
           const delta = json.choices?.[0]?.delta;
           if (delta?.content) yield { type: 'token', token: delta.content };
           for (const tc of delta?.tool_calls ?? []) {
@@ -227,7 +238,7 @@ class OpenAiCompatibleProvider implements LLMProvider {
     for (const call of toolCalls.values()) {
       yield { type: 'tool_call', toolCall: call };
     }
-    yield { type: 'done' };
+    yield { type: 'done', ...(usage ? { usage } : {}) };
   }
 }
 
@@ -284,6 +295,8 @@ class AnthropicProvider implements LLMProvider {
     const decoder = new TextDecoder();
     let buffer = '';
     const toolBuffers = new Map<number, { id: string; name: string; arguments: string }>();
+    let inputTokens = 0;
+    let outputTokens = 0;
 
     while (true) {
       const { done, value } = await reader.read();
@@ -303,7 +316,11 @@ class AnthropicProvider implements LLMProvider {
             content_block?: { type?: string; id?: string; name?: string; index?: number };
             index?: number;
             error?: { type?: string; message?: string };
+            message?: { usage?: { input_tokens?: number } };
+            usage?: { output_tokens?: number };
           };
+          if (json.type === 'message_start') inputTokens = json.message?.usage?.input_tokens ?? inputTokens;
+          if (json.type === 'message_delta' && json.usage?.output_tokens != null) outputTokens = json.usage.output_tokens;
           if (json.type === 'error') {
             yield { type: 'error', error: `Anthropic error: ${json.error?.message || json.error?.type || 'stream failed'}` };
             return;
@@ -334,7 +351,7 @@ class AnthropicProvider implements LLMProvider {
             for (const call of toolBuffers.values()) {
               yield { type: 'tool_call', toolCall: call };
             }
-            yield { type: 'done' };
+            yield { type: 'done', ...(inputTokens + outputTokens ? { usage: { inputTokens, outputTokens } } : {}) };
             return;
           }
         } catch {

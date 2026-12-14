@@ -52,6 +52,7 @@ export class OpenAiVisionProvider implements VisionProvider {
     }
     const json = (await response.json()) as {
       choices?: Array<{ message?: { content?: unknown; refusal?: string | null } }>;
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
     const message = json.choices?.[0]?.message;
     const text = textFromContent(message?.content);
@@ -63,6 +64,7 @@ export class OpenAiVisionProvider implements VisionProvider {
       source: 'model',
       providerId: this.id,
       model: this.model,
+      ...(json.usage ? { usage: { inputTokens: json.usage.prompt_tokens ?? 0, outputTokens: json.usage.completion_tokens ?? 0 } } : {}),
     };
   }
 }

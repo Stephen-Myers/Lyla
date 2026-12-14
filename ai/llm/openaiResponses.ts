@@ -128,12 +128,12 @@ export class OpenAiResponsesProvider implements LLMProvider {
                 },
               };
             }
-            yield { type: 'done' };
+            yield { type: 'done', ...usageOf(event.response) };
             return;
           }
           case 'response.incomplete':
             // Cut off (usually the token cap): keep what was written, drop half-made tool calls.
-            if (wroteText) yield { type: 'done' };
+            if (wroteText) yield { type: 'done', ...usageOf(event.response) };
             else yield { type: 'error', error: `The reply was cut off (${event.response?.incomplete_details?.reason ?? 'incomplete'}).` };
             return;
           case 'response.failed':
@@ -147,4 +147,10 @@ export class OpenAiResponsesProvider implements LLMProvider {
     }
     yield { type: 'done' };
   }
+}
+
+/** Billed tokens from a finished response, when present. */
+function usageOf(response: { usage?: { input_tokens?: number; output_tokens?: number } } | undefined) {
+  const u = response?.usage;
+  return u ? { usage: { inputTokens: u.input_tokens ?? 0, outputTokens: u.output_tokens ?? 0 } } : {};
 }
