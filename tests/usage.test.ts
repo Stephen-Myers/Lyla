@@ -73,7 +73,7 @@ describe('providers report usage', () => {
 });
 
 describe('vision providers report usage', () => {
-  const image = { bytes: new Uint8Array([1, 2, 3]), mimeType: 'image/png' as const, width: 1, height: 1 };
+  const image = { bytes: Buffer.from([1, 2, 3]), mimeType: 'image/png' as const, width: 1, height: 1 };
   const reply = '{"summary":"code editor"}';
 
   it('OpenAI vision: prompt and completion tokens', async () => {
