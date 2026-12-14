@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { logger } from '../core/logging';
+import { ProactiveEngine, type ProactiveDeps } from '../core/proactive';
+import type { CaptureResult } from '../vision/types';
 import {
   ActivityTracker,
   adjustWeight,
@@ -291,5 +294,231 @@ describe('local decision', () => {
       expect(prompt).toContain(part);
     }
     expect(prompt).toMatch(/quiet/i);
+  });
+});
+
+describe('proactive engine', () => {
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((r) => (resolve = r));
+    return { promise, resolve };
+  }
+
+  function harness(over: Partial<ProactiveDeps> = {}, start = at(13)) {
+    let clock = start;
+    let thumbSeed = 0;
+    const state = new Map<string, string>();
+    const deliver = vi.fn();
+    const decide = vi.fn(async () => ({ speak: true, about: 'the build failed' }));
+    const write = vi.fn(async () => 'Build trouble?');
+    const glance = vi.fn(async () => ({
+      capture: { thumb: new Uint8Array([(thumbSeed += 50) % 256, 0, 0, 0]) } as unknown as CaptureResult,
+      image: { bytes: Buffer.from([1]), mimeType: 'image/jpeg' as const, width: 1, height: 1 },
+    }));
+    const deps: ProactiveDeps = {
+      settings: () => ({ proactivity: 50, localModel: 'gemma4:12b', ollamaUrl: 'http://127.0.0.1:11434', userName: 'Sam' }),
+      busy: () => false,
+      glance,
+      decide,
+      write,
+      deliver,
+      facts: () => ['works in TypeScript'],
+      musingSources: () => ({ threads: [], facts: [] }),
+      loadState: (k) => state.get(k) ?? null,
+      saveState: (k, v) => void state.set(k, v),
+      now: () => clock,
+      random: () => 0,
+      ...over,
+    };
+    const engine = new ProactiveEngine(deps);
+    /** idleMs 4000: at the PC (under 5 s) and past the 3 s typing lull. */
+    const feed = (title = 'Build failed - code', extra: Partial<ActivitySample & { quiet: boolean }> = {}, app = 'code') =>
+      engine.observe({ ...sample(clock, app, title, { idleMs: 4000 }), quiet: false, ...extra });
+    const weights = () => JSON.parse(state.get('proactive_weights') ?? '{}') as Record<string, number>;
+    // The spies in effect, overrides included.
+    return {
+      engine,
+      state,
+      deliver: deps.deliver as typeof deliver,
+      decide: deps.decide as typeof decide,
+      write: deps.write as typeof write,
+      glance: deps.glance as typeof glance,
+      feed,
+      weights,
+      advance: (ms: number) => void (clock += ms),
+    };
+  }
+
+  /** First sample, then an error title one second later. */
+  async function remark(h: ReturnType<typeof harness>, title = 'Build failed - code') {
+    h.feed('app.ts - code');
+    h.advance(1000);
+    h.feed(title);
+    await h.engine.settled();
+  }
+
+  it('error title → glance → decide → write → deliver', async () => {
+    const h = harness();
+    await remark(h);
+    expect(h.deliver).toHaveBeenCalledWith('Build trouble?');
+    expect(h.glance).toHaveBeenCalledTimes(1);
+    const [input, opts] = h.decide.mock.calls[0]! as unknown as [DecideInput, { baseUrl: string; model: string }];
+    expect(input).toMatchObject({ trigger: { kind: 'error_title' }, facts: ['works in TypeScript'], userName: 'Sam' });
+    expect(input.image).not.toBeNull();
+    expect(opts).toMatchObject({ baseUrl: 'http://127.0.0.1:11434', model: 'gemma4:12b' });
+    expect(h.write.mock.calls[0]![0]).toBe('the build failed');
+  });
+
+  it('stays quiet when the model says no', async () => {
+    const h = harness({ decide: vi.fn(async () => ({ speak: false, about: '' })) });
+    await remark(h);
+    expect(h.write).not.toHaveBeenCalled();
+    expect(h.deliver).not.toHaveBeenCalled();
+  });
+
+  it('does nothing while quiet, at proactivity 0, or with an empty localModel', async () => {
+    const quiet = harness();
+    quiet.feed('app.ts - code');
+    quiet.feed('Build failed - code', { quiet: true });
+    await quiet.engine.settled();
+    const off = harness({ settings: () => ({ proactivity: 0, localModel: 'gemma4:12b', ollamaUrl: 'x', userName: '' }) });
+    await remark(off);
+    const noModel = harness({ settings: () => ({ proactivity: 50, localModel: ' ', ollamaUrl: 'x', userName: '' }) });
+    await remark(noModel);
+    for (const h of [quiet, off, noModel]) expect(h.glance).not.toHaveBeenCalled();
+  });
+
+  it('one trigger at a time: a second trigger during a slow decide is dropped', async () => {
+    const slow = deferred<{ speak: boolean; about: string }>();
+    const h = harness({ decide: vi.fn(() => slow.promise) });
+    h.feed('app.ts - code');
+    h.feed('Build failed - code');
+    await vi.waitFor(() => expect(h.decide).toHaveBeenCalledTimes(1));
+    h.feed('Exception thrown - code');
+    slow.resolve({ speak: false, about: '' });
+    await h.engine.settled();
+    expect(h.decide).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops the remark if another app is in front once the decision is back', async () => {
+    const slow = deferred<{ speak: boolean; about: string }>();
+    const h = harness({ decide: vi.fn(() => slow.promise) });
+    h.feed('app.ts - code');
+    h.feed('Build failed - code');
+    await vi.waitFor(() => expect(h.decide).toHaveBeenCalledTimes(1));
+    h.feed('News', {}, 'chrome');
+    slow.resolve({ speak: true, about: 'the build failed' });
+    await h.engine.settled();
+    expect(h.write).not.toHaveBeenCalled();
+  });
+
+  it('drops the remark if busy() turns true before delivery', async () => {
+    let busy = false;
+    const h = harness({
+      busy: () => busy,
+      write: vi.fn(async () => {
+        busy = true;
+        return 'Build trouble?';
+      }),
+    });
+    await remark(h);
+    expect(h.write).toHaveBeenCalled();
+    expect(h.deliver).not.toHaveBeenCalled();
+  });
+
+  it('skips the model when the screen looks the same as the last glance of that app', async () => {
+    const same = vi.fn(async () => ({
+      capture: { thumb: new Uint8Array([9, 9, 9, 9]) } as unknown as CaptureResult,
+      image: { bytes: Buffer.from([1]), mimeType: 'image/jpeg' as const, width: 1, height: 1 },
+    }));
+    const h = harness({ glance: same, decide: vi.fn(async () => ({ speak: false, about: '' })) });
+    await remark(h);
+    h.advance(1000);
+    h.feed('Build failed again - code');
+    await h.engine.settled();
+    expect(same).toHaveBeenCalledTimes(2);
+    expect(h.decide).toHaveBeenCalledTimes(1);
+  });
+
+  it('a decide error is logged, not thrown, and logged at most once per 10 min', async () => {
+    const warn = vi.spyOn(logger, 'warn');
+    try {
+      const h = harness({ decide: vi.fn(async () => Promise.reject(new TypeError('fetch failed'))) });
+      await remark(h);
+      h.advance(60_000);
+      h.feed('Exception thrown - code');
+      await h.engine.settled();
+      expect(h.decide).toHaveBeenCalledTimes(2);
+      expect(warn.mock.calls.filter((c) => c[0] === 'proactive')).toHaveLength(1);
+      expect(h.deliver).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('a reply within 3 min keeps the weight at 1', async () => {
+    const h = harness();
+    await remark(h);
+    h.advance(60_000);
+    h.engine.userMessage('yes it did, the price field');
+    expect(h.weights().error_title).toBe(1);
+  });
+
+  it('a brush-off drops the weight to 0.7 and blocks the topic for 24 h', async () => {
+    const h = harness({}, at(0, 30));
+    h.feed('app.ts - code');
+    h.advance(12 * MIN);
+    h.feed('app.ts - code');
+    await h.engine.settled();
+    expect(h.deliver).toHaveBeenCalledTimes(1);
+    h.advance(MIN);
+    h.engine.userMessage('not now');
+    expect(h.weights().back).toBe(0.7);
+    h.advance(4 * 60 * MIN);
+    h.feed('app.ts - code');
+    await h.engine.settled();
+    expect(h.decide).toHaveBeenCalledTimes(1);
+    h.advance(21 * 60 * MIN);
+    h.feed('app.ts - code');
+    await h.engine.settled();
+    expect(h.decide).toHaveBeenCalledTimes(2);
+  });
+
+  it('no reply but input after the remark → 0.95; no input at all → unchanged', async () => {
+    const seen = harness();
+    await remark(seen);
+    seen.advance(4 * MIN);
+    seen.feed('app.ts - code', { idleMs: 1000 });
+    expect(seen.weights().error_title).toBe(0.95);
+
+    const gone = harness();
+    await remark(gone);
+    gone.advance(4 * MIN);
+    gone.feed('app.ts - code', { idleMs: 4 * MIN + 10_000 });
+    expect(gone.weights().error_title ?? 1).toBe(1);
+  });
+
+  it('a musing raises an unraised thread and saves it; with nothing to raise, nothing happens', async () => {
+    const h = harness({ musingSources: () => ({ threads: ['learn Japanese'], facts: [] }) });
+    for (let i = 0; i <= 21; i++) {
+      h.feed('app.ts - code');
+      h.advance(MIN);
+    }
+    await h.engine.settled();
+    expect(h.glance).not.toHaveBeenCalled();
+    expect((h.decide.mock.calls[0]![0] as unknown as DecideInput).trigger).toMatchObject({
+      kind: 'musing',
+      topic: 'thread:learn Japanese',
+      detail: 'open thread: learn Japanese',
+    });
+    expect(JSON.parse(h.state.get('proactive_raised') ?? '[]')).toEqual(['thread:learn Japanese']);
+
+    const empty = harness();
+    for (let i = 0; i <= 21; i++) {
+      empty.feed('app.ts - code');
+      empty.advance(MIN);
+    }
+    await empty.engine.settled();
+    expect(empty.decide).not.toHaveBeenCalled();
   });
 });
