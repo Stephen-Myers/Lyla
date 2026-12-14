@@ -94,6 +94,7 @@ export const DEFAULT_CONFIG: LylaConfig = {
     overlay: true,
     allowFullscreenApps: [],
     overlayPosition: null,
+    localModel: 'gemma4:12b',
   },
   plugins: {},
 };

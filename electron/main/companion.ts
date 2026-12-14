@@ -244,6 +244,14 @@ export function startCompanion(deps: CompanionDeps): Companion {
         quietReason = reason;
         applyState();
       }
+      deps.assistant.observeActivity({
+        now: Date.now(),
+        foreground,
+        idleMs: powerMonitor.getSystemIdleTime() * 1000,
+        locked: suspended,
+        ownPid: process.pid,
+        quiet: next,
+      });
     } finally {
       polling = false;
     }

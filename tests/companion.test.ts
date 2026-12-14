@@ -128,7 +128,12 @@ describe('helper script', () => {
 
 describe('companion settings', () => {
   it('has defaults', () => {
-    expect(mergeConfig({}).companion).toEqual({ overlay: true, allowFullscreenApps: [], overlayPosition: null });
+    expect(mergeConfig({}).companion).toEqual({
+      overlay: true,
+      allowFullscreenApps: [],
+      overlayPosition: null,
+      localModel: 'gemma4:12b',
+    });
   });
 
   it('keeps a saved allow list and fills the rest', () => {

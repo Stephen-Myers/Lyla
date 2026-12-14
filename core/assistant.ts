@@ -45,6 +45,10 @@ import { PluginHost } from './plugins/host';
 import { PluginManager } from './plugins/manager';
 import type { PluginSource } from './plugins/store';
 import type { PluginConfigEntry, PluginInfo } from '../shared/types';
+import { ProactiveEngine } from './proactive';
+import { decideLocally } from './proactiveModel';
+import type { ActivitySample } from './proactiveRules';
+import { completeText } from './consolidation';
 
 /**
  * Tokens of recent conversation sent verbatim each step. Older messages are
@@ -158,6 +162,8 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   private usedFacts: MemoryFact[] = [];
   /** Oldest message that fit in the context window on the last request. */
   private windowStart = 0;
+  /** Speaking up on her own. */
+  private proactive: ProactiveEngine;
 
   constructor(config: LylaConfig, options: AssistantOptions = {}) {
     super();
@@ -199,7 +205,67 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       rendererUrl: (id, file, version) => options.pluginRendererUrl?.(id, file, version) ?? null,
       changed: () => this.emit('pluginsChanged', this.pluginManager.list()),
     });
+    this.proactive = new ProactiveEngine({
+      settings: () => ({
+        // The offline mock brain can't write a remark.
+        proactivity: this.config.llm.provider === 'mock' ? 0 : this.config.personality.proactivity,
+        localModel: this.config.companion.localModel,
+        ollamaUrl: this.config.memory.ollamaUrl,
+        userName: this.config.user.preferredName || this.config.user.name,
+      }),
+      busy: () => !!this.abort || this.state !== 'idle' || this.pendingConfirms.size > 0 || this.audioPlaying,
+      glance: () => this.screens.glance(),
+      decide: decideLocally,
+      write: (about, signal) =>
+        completeText(
+          this.llm,
+          [
+            {
+              role: 'system',
+              content: [buildSystemPrompt(this.config.personality, this.config.user, detectSeriousIntent('')), this.coreMemoryText()]
+                .filter(Boolean)
+                .join('\n'),
+            },
+            {
+              role: 'user',
+              content: `You noticed: ${about}\nSay it to the user in one or two short sentences, in your own voice, unprompted. Don't mention screenshots, models, or that you decided to speak.`,
+            },
+          ],
+          signal,
+        ).then((text) => text.trim()),
+      deliver: (text) => this.postRemark(text),
+      facts: (query) => this.memory.search(query, 5).map((f) => f.content),
+      musingSources: () => ({
+        threads: this.memory.episodes(5).flatMap((e) => e.openThreads),
+        facts: this.memory
+          .list('active', 50)
+          .filter((f) => !f.sensitive)
+          .map((f) => f.content),
+      }),
+      loadState: (key) => this.memory.getMeta(key),
+      saveState: (key, value) => this.memory.setMeta(key, value),
+    });
     logger.configure(config.logging);
+  }
+
+  /** One activity sample from the companion's poll: what's in front, how long since input, quiet or not. */
+  observeActivity(sample: ActivitySample & { quiet: boolean }): void {
+    this.proactive.observe(sample);
+  }
+
+  /** A remark she makes on her own: shown, saved to the conversation, and spoken when nothing else is. */
+  postRemark(text: string): void {
+    const message: ChatMessage = {
+      id: nanoid(),
+      role: 'assistant',
+      content: text,
+      timestamp: Date.now(),
+      status: 'complete',
+    };
+    this.messages.push(message);
+    this.persist(message);
+    this.emitSnapshot();
+    if (!this.abort && this.state === 'idle') this.enqueueSpeech(splitForSpeech(text));
   }
 
   private setPluginEntry(id: string, entry: PluginConfigEntry): void {
@@ -364,6 +430,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     this.plugins.stop();
     for (const timer of this.pluginSnapshotTimers.values()) clearTimeout(timer);
     this.pluginSnapshotTimers.clear();
+    this.proactive.stop();
     this.abortActive('Assistant shutting down');
   }
 
@@ -487,6 +554,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       status: 'complete',
     };
     this.messages.push(userMessage);
+    this.proactive.userMessage(userText);
     const session = this.memory.session(userMessage.timestamp);
     // A long pause ended the previous conversation: learn from it in the background.
     if (session.ended) this.learnInBackground();
@@ -1086,12 +1154,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     const userTurns = this.messages.filter((m) => m.role === 'user').slice(-3);
     // The last few turns, not just the last message: "what about her?" needs context.
     const query = userTurns.map((m) => m.content).join('\n');
-    const core = this.memory.getCore();
-    const coreLines = [
-      core.about_you && `About the user:\n${core.about_you}`,
-      core.relationship && `Your relationship with the user:\n${core.relationship}`,
-      core.goals && `The user's current goals:\n${core.goals}`,
-    ].filter(Boolean);
+    const core = this.coreMemoryText();
 
     let facts: MemoryFact[] = [];
     try {
@@ -1111,10 +1174,18 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
         ? `Past conversations:\n${episodes.map((e) => `- ${describeDay(e.endedAt)}: ${e.summary}${e.openThreads.length ? ` Open: ${e.openThreads.join('; ')}.` : ''}`).join('\n')}`
         : '',
     ].filter(Boolean);
-    return {
-      core: coreLines.length ? `\nCore memory (always true unless the user says otherwise):\n${coreLines.join('\n')}` : '',
-      volatile: parts.join('\n\n'),
-    };
+    return { core, volatile: parts.join('\n\n') };
+  }
+
+  /** The user's core notes for the system prompt, or '' when there are none. */
+  private coreMemoryText(): string {
+    const core = this.memory.getCore();
+    const lines = [
+      core.about_you && `About the user:\n${core.about_you}`,
+      core.relationship && `Your relationship with the user:\n${core.relationship}`,
+      core.goals && `The user's current goals:\n${core.goals}`,
+    ].filter(Boolean);
+    return lines.length ? `\nCore memory (always true unless the user says otherwise):\n${lines.join('\n')}` : '';
   }
 
   /** Conversations that match what is being said, plus the last one if it was recent. */

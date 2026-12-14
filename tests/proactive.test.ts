@@ -1,4 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DEFAULT_CONFIG, mergeConfig } from '../config/defaults';
+import { LylaAssistant } from '../core/assistant';
+import type { MemoryStore } from '../core/memory';
 import { logger } from '../core/logging';
 import { ProactiveEngine, type ProactiveDeps } from '../core/proactive';
 import type { CaptureResult } from '../vision/types';
@@ -309,8 +315,11 @@ describe('proactive engine', () => {
     let thumbSeed = 0;
     const state = new Map<string, string>();
     const deliver = vi.fn();
-    const decide = vi.fn(async () => ({ speak: true, about: 'the build failed' }));
-    const write = vi.fn(async () => 'Build trouble?');
+    const decide = vi.fn(async (_input: DecideInput, _opts: { baseUrl: string; model: string }) => ({
+      speak: true,
+      about: 'the build failed',
+    }));
+    const write = vi.fn(async (_about: string, _signal: AbortSignal) => 'Build trouble?');
     const glance = vi.fn(async () => ({
       capture: { thumb: new Uint8Array([(thumbSeed += 50) % 256, 0, 0, 0]) } as unknown as CaptureResult,
       image: { bytes: Buffer.from([1]), mimeType: 'image/jpeg' as const, width: 1, height: 1 },
@@ -362,7 +371,7 @@ describe('proactive engine', () => {
     await remark(h);
     expect(h.deliver).toHaveBeenCalledWith('Build trouble?');
     expect(h.glance).toHaveBeenCalledTimes(1);
-    const [input, opts] = h.decide.mock.calls[0]! as unknown as [DecideInput, { baseUrl: string; model: string }];
+    const [input, opts] = h.decide.mock.calls[0]!;
     expect(input).toMatchObject({ trigger: { kind: 'error_title' }, facts: ['works in TypeScript'], userName: 'Sam' });
     expect(input.image).not.toBeNull();
     expect(opts).toMatchObject({ baseUrl: 'http://127.0.0.1:11434', model: 'gemma4:12b' });
@@ -506,7 +515,7 @@ describe('proactive engine', () => {
     }
     await h.engine.settled();
     expect(h.glance).not.toHaveBeenCalled();
-    expect((h.decide.mock.calls[0]![0] as unknown as DecideInput).trigger).toMatchObject({
+    expect(h.decide.mock.calls[0]![0].trigger).toMatchObject({
       kind: 'musing',
       topic: 'thread:learn Japanese',
       detail: 'open thread: learn Japanese',
@@ -520,5 +529,43 @@ describe('proactive engine', () => {
     }
     await empty.engine.settled();
     expect(empty.decide).not.toHaveBeenCalled();
+  });
+});
+
+describe('assistant wiring', () => {
+  const make = () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lyla-proactive-'));
+    return new LylaAssistant(structuredClone(DEFAULT_CONFIG), { memoryPath: path.join(dir, 'mem.json') });
+  };
+  const inner = (a: LylaAssistant) =>
+    a as unknown as { memory: MemoryStore; screens: { glance(): Promise<unknown> }; proactive: ProactiveEngine };
+
+  it('defaults companion.localModel to gemma4:12b', () => {
+    expect(mergeConfig({}).companion.localModel).toBe('gemma4:12b');
+  });
+
+  it('postRemark shows the remark and saves it to the conversation', () => {
+    const a = make();
+    a.postRemark('Build trouble?');
+    expect(a.getSnapshot().messages.at(-1)).toMatchObject({ role: 'assistant', content: 'Build trouble?' });
+    const memory = inner(a).memory;
+    expect(memory.sessionMessages(memory.session().id).map((m) => m.content)).toContain('Build trouble?');
+  });
+
+  it('on the mock brain an error title never glances', async () => {
+    const a = make();
+    const glance = vi.spyOn(inner(a).screens, 'glance');
+    const now = Date.now();
+    a.observeActivity({ ...sample(now, 'code', 'app.ts - code', { idleMs: 4000 }), quiet: false });
+    a.observeActivity({ ...sample(now + 1000, 'code', 'Build failed - code', { idleMs: 4000 }), quiet: false });
+    await inner(a).proactive.settled();
+    expect(glance).not.toHaveBeenCalled();
+  });
+
+  it('a typed message is credited to the engine', async () => {
+    const a = make();
+    const userMessage = vi.spyOn(inner(a).proactive, 'userMessage');
+    await a.chat('hi');
+    expect(userMessage).toHaveBeenCalledWith('hi');
   });
 });

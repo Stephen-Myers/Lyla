@@ -189,6 +189,25 @@ export function SettingsModal({
           </div>
 
           <div className="field">
+            <label>Proactivity ({draft.personality.proactivity})</label>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={draft.personality.proactivity}
+              onChange={(e) =>
+                setDraft({
+                  ...draft,
+                  personality: { ...draft.personality, proactivity: Number(e.target.value) },
+                })
+              }
+            />
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
+              How often she speaks up on her own. 0 = never.
+            </span>
+          </div>
+
+          <div className="field">
             <label>
               <input
                 type="checkbox"
@@ -569,6 +588,20 @@ export function SettingsModal({
             />
           </div>
 
+          <div className="field">
+            <label>Local model for glances</label>
+            <input
+              value={draft.companion.localModel}
+              onChange={(e) =>
+                setDraft({ ...draft, companion: { ...draft.companion, localModel: e.target.value } })
+              }
+              placeholder="gemma4:12b"
+            />
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
+              An Ollama model that can read images. Empty = she never speaks up on her own.
+            </span>
+          </div>
+
           <h2 style={{ marginTop: '0.5rem' }}>Memory</h2>
 
           <div className="field">
@@ -663,6 +696,7 @@ export function SettingsModal({
                 companion: {
                   overlay: draft.companion.overlay,
                   allowFullscreenApps: draft.companion.allowFullscreenApps,
+                  localModel: draft.companion.localModel,
                 } as LylaConfig['companion'],
                 plugins: draft.plugins,
               })

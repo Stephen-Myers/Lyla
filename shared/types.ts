@@ -182,6 +182,8 @@ export interface CompanionConfig {
   allowFullscreenApps: string[];
   /** Top-left of the overlay window in screen coordinates; null puts it bottom-right of the main display. */
   overlayPosition: { x: number; y: number } | null;
+  /** Ollama model that glances at the screen and decides whether she speaks up. Empty turns that off. */
+  localModel: string;
 }
 
 export type FactKind = 'fact' | 'preference' | 'person' | 'goal' | 'event' | 'note';
