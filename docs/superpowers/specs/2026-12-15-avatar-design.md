@@ -16,7 +16,7 @@ She should feel like someone sitting on the second monitor, not a status light. 
 
 ## Goals
 
-- **Choosing the model.** Settings → Companion gets **Avatar: Orb / 3D character** and **Choose .vrm file…**. The file is copied to `%APPDATA%/lyla/avatar/avatar.vrm`, so moving or deleting the original doesn't break her. Picking a file switches the setting to 3D character. With no file, or if it fails to load, she is the orb, and Settings shows why.
+- **Choosing the model.** Settings → Companion gets **Avatar: Orb / 3D character** and **Choose .vrm file…**. The file is copied to `%APPDATA%/lyla/avatar/avatar.vrm`, so moving or deleting the original doesn't break her. Picking a file switches the setting to 3D character. With no file, she is the orb, and Settings says no model is chosen. A refused file gets its reason in Settings. A model that passes the check but fails to draw falls back to the orb, and hovering over the orb shows why.
 - **Where she shows.** Head and shoulders, in the overlay and in the main window's Presence panel, wherever the orb is now. Drag and click on the overlay work as they do on the orb. In 3D mode the overlay grows from 340×260 to 360×480. Resizing keeps the bottom-right corner where it was, because the overlay's content is anchored there.
 - **Idle life.** Random blinks every 2–6 s, a slow breathing motion in the chest and spine, a slight head sway, and arms lowered out of the T-pose VRoid models load in.
 - **Lip sync.** Her mouth (the VRM `aa` expression) follows how loud her voice is, smoothed, and only while her state is `speaking`.
