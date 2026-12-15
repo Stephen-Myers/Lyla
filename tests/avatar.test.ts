@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import {
+  frameIntervalMs,
+  isAvatarCue,
+  isVrmFile,
+  levelAt,
+  loudnessLevels,
+  moodFromText,
+  stateMood,
+} from '../shared/avatar';
+import { keepBottomRight, overlaySize } from '../electron/main/companionRules';
+
+describe('moodFromText', () => {
+  it.each([
+    ['[laughs] That was great.', 'happy'],
+    ['Well [sighs] okay', 'sad'],
+    ['[Whispers] a secret', 'relaxed'],
+    ['[laughs softly] fine', 'happy'],
+    ['[pause] [gasps] what', 'surprised'],
+    ['[long pause] Hmm', null],
+    ['[sarcastic] sure', null],
+    ['no tags here', null],
+    ['[constructor] hi', null],
+  ])('%s → %s', (text, mood) => expect(moodFromText(text)).toBe(mood));
+});
+
+describe('avatar rules', () => {
+  it('stateMood', () => {
+    expect(stateMood('celebrating')).toBe('happy');
+    expect(stateMood('amused')).toBe('happy');
+    expect(stateMood('error')).toBe('sad');
+    expect(stateMood('idle')).toBeNull();
+  });
+
+  it('loudnessLevels: RMS per frame, loudest = 1', () => {
+    const s = new Float32Array(200);
+    s.fill(0.5, 0, 100);
+    s.fill(0.25, 100, 150);
+    expect(loudnessLevels(s, 1000, 50)).toEqual([1, 1, 0.5, 0]);
+    expect(loudnessLevels(new Float32Array(100), 1000, 50)).toEqual([0, 0]);
+  });
+
+  it('levelAt', () => {
+    expect(levelAt([0.2, 0.8], 50, 60)).toBe(0.8);
+    expect(levelAt([0.2, 0.8], 50, 100)).toBe(0);
+    expect(levelAt([0.2, 0.8], 50, -1)).toBe(0);
+  });
+
+  it('frameIntervalMs', () => {
+    expect(frameIntervalMs('idle')).toBe(100);
+    expect(frameIntervalMs('speaking')).toBeCloseTo(33.33, 1);
+    expect(frameIntervalMs('listening')).toBeCloseTo(33.33, 1);
+  });
+
+  it('isVrmFile', () => {
+    expect(isVrmFile(new TextEncoder().encode('glTF\x02\x00'))).toBe(true);
+    expect(isVrmFile(new TextEncoder().encode('PK\x03\x04'))).toBe(false);
+    expect(isVrmFile(new Uint8Array())).toBe(false);
+  });
+
+  it('isAvatarCue', () => {
+    expect(isAvatarCue({ levels: [0, 1], frameMs: 33, atMs: 0, mood: 'happy' })).toBe(true);
+    expect(isAvatarCue({ levels: [0, 1], frameMs: 33, atMs: 0, mood: null })).toBe(true);
+    expect(isAvatarCue({ levels: ['x'], frameMs: 33, atMs: 0, mood: null })).toBe(false);
+    expect(isAvatarCue({ levels: new Array(3001).fill(0), frameMs: 33, atMs: 0, mood: null })).toBe(false);
+    expect(isAvatarCue({ levels: [], frameMs: 0, atMs: 0, mood: null })).toBe(false);
+    expect(isAvatarCue({ levels: [], frameMs: 33, atMs: 0, mood: 'smug' })).toBe(false);
+    expect(isAvatarCue({ levels: [], frameMs: 33, atMs: 0, mood: 'toString' })).toBe(false);
+    expect(isAvatarCue(null)).toBe(false);
+  });
+
+  it('overlay size and anchoring', () => {
+    expect(overlaySize('orb')).toEqual({ width: 340, height: 260 });
+    expect(overlaySize('vrm')).toEqual({ width: 360, height: 480 });
+    expect(keepBottomRight({ x: 1000, y: 700 }, overlaySize('orb'), overlaySize('vrm'))).toEqual({ x: 980, y: 480 });
+  });
+});

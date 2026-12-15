@@ -1,5 +1,7 @@
 /** Shared types used by main process, preload, and renderer. */
 
+import type { AvatarMode } from './avatar';
+
 export type UiMode = 'minimal' | 'desktop';
 
 export type AssistantState =
@@ -238,6 +240,8 @@ export interface CompanionConfig {
   overlayPosition: { x: number; y: number } | null;
   /** Ollama model that glances at the screen and decides whether she speaks up. Empty turns that off. */
   localModel: string;
+  /** The orb, or the 3D character from `avatar/avatar.vrm` (the orb while there is no file). */
+  avatar: AvatarMode;
 }
 
 export type FactKind = 'fact' | 'preference' | 'person' | 'goal' | 'event' | 'note';

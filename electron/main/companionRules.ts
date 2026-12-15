@@ -1,3 +1,4 @@
+import type { AvatarMode } from '../../shared/avatar';
 import type { Rect } from '../../vision/types';
 import type { ForegroundWindow, MicEntry } from '../../vision/window/inspector';
 
@@ -72,4 +73,16 @@ export function overlayPosition(
     x: primaryWorkArea.x + primaryWorkArea.width - size.width - OVERLAY_MARGIN_PX,
     y: primaryWorkArea.y + primaryWorkArea.height - size.height - OVERLAY_MARGIN_PX,
   };
+}
+
+type Size = { width: number; height: number };
+
+/** The 3D character needs a taller window than the orb. */
+export function overlaySize(mode: AvatarMode): Size {
+  return mode === 'vrm' ? { width: 360, height: 480 } : { width: 340, height: 260 };
+}
+
+/** The overlay's content sits in its bottom-right corner, so a resize keeps that corner still. */
+export function keepBottomRight(pos: { x: number; y: number }, from: Size, to: Size): { x: number; y: number } {
+  return { x: pos.x + from.width - to.width, y: pos.y + from.height - to.height };
 }

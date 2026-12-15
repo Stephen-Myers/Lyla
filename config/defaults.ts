@@ -95,6 +95,7 @@ export const DEFAULT_CONFIG: LylaConfig = {
     allowFullscreenApps: [],
     overlayPosition: null,
     localModel: 'gemma4:12b',
+    avatar: 'orb',
   },
   usage: { inputPerMTok: null, outputPerMTok: null, sttPerMin: null, voicePer1kChars: null, dailyLimit: null },
   plugins: {},

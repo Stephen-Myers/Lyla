@@ -133,6 +133,7 @@ describe('companion settings', () => {
       allowFullscreenApps: [],
       overlayPosition: null,
       localModel: 'gemma4:12b',
+      avatar: 'orb',
     });
   });
 
