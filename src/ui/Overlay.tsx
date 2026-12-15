@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AssistantState, ChatMessage } from '@shared/types';
-import { HoloAvatar } from './components/HoloAvatar';
+import { Avatar, showsCharacter } from './components/Avatar';
+import { useAvatarInfo } from './hooks/useAvatarInfo';
 import { bubbleMessage } from './overlayBubble';
 
 const BUBBLE_MS = 8000;
@@ -22,6 +23,7 @@ export function Overlay() {
   const ignore = useRef<Set<string> | null>(null);
   const expired = useRef(new Set<string>());
   const drag = useRef<{ x: number; y: number; moved: number } | null>(null);
+  const avatarInfo = useAvatarInfo();
 
   useEffect(() => {
     const api = window.lyla;
@@ -137,7 +139,7 @@ export function Overlay() {
         />
       )}
       <div
-        className={`overlay-orb${handsFree ? ' hands-free' : ''}`}
+        className={`overlay-orb${showsCharacter(avatarInfo) ? ' character' : ''}${handsFree ? ' hands-free' : ''}`}
         data-hit
         title="Drag to move · click to talk"
         onPointerDown={(e) => {
@@ -169,7 +171,7 @@ export function Overlay() {
           if (d && d.moved >= DRAG_THRESHOLD_PX) window.lyla?.overlayDragEnd();
         }}
       >
-        <HoloAvatar state={state} />
+        <Avatar state={state} info={avatarInfo} width={180} height={260} />
       </div>
     </div>
   );

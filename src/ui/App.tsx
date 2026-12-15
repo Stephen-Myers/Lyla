@@ -7,7 +7,7 @@ import type {
   SystemTelemetry,
   UiMode,
 } from '@shared/types';
-import { HoloAvatar } from './components/HoloAvatar';
+import { Avatar as AvatarSwitch } from './components/Avatar';
 import { TelemetryPanel } from './components/TelemetryPanel';
 import { ActivityFeed } from './components/ActivityFeed';
 import { ChatPanel } from './components/ChatPanel';
@@ -17,11 +17,12 @@ import { ConfirmBanner } from './components/ConfirmBanner';
 import { VisionPanel } from './components/VisionPanel';
 import { PluginBoundary, usePlugins } from './plugins';
 import { useVoicePlayback } from './hooks/useVoicePlayback';
+import { useAvatarInfo } from './hooks/useAvatarInfo';
 import { useMicrophone } from './hooks/useMicrophone';
 import { useHandsFree } from './hooks/useHandsFree';
 
 // Each panel re-renders only when its own props change, not on every snapshot.
-const Avatar = memo(HoloAvatar);
+const Avatar = memo(AvatarSwitch);
 const Telemetry = memo(TelemetryPanel);
 const Vision = memo(VisionPanel);
 const Activity = memo(ActivityFeed);
@@ -53,6 +54,7 @@ export function App() {
   const pluginPanels = plugins.filter((p) => p.info.active && p.parts?.Panel);
   const inputRef = useRef<HTMLInputElement>(null);
   useVoicePlayback();
+  const avatarInfo = useAvatarInfo();
   useMicrophone();
   useHandsFree(snapshot.handsFree);
 
@@ -185,7 +187,7 @@ export function App() {
         <aside className="panel side-left">
           <div className="panel-header">Presence</div>
           <div className="avatar-stage">
-            <Avatar state={state} />
+            <Avatar state={state} info={avatarInfo} width={180} height={240} />
             <div className="state-label">{state}</div>
             <div className="waveform" aria-hidden>
               <span /><span /><span /><span /><span />

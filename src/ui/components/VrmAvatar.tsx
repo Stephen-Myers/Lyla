@@ -1,0 +1,207 @@
+import { useEffect, useRef } from 'react';
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { VRMLoaderPlugin, VRMUtils, type VRM, type VRMHumanBoneName } from '@pixiv/three-vrm';
+import type { AssistantState } from '@shared/types';
+import { frameIntervalMs, levelAt, stateMood, type AvatarCue, type Mood } from '@shared/avatar';
+
+const MOODS: Mood[] = ['happy', 'sad', 'angry', 'surprised', 'relaxed'];
+const BLINK_MS = 180;
+const MOOD_EASE_S = 0.3;
+const ARM_DOWN_RAD = 1.2;
+
+/** LYLA as a VRM character: head and shoulders, blinking, breathing, talking with her voice. */
+export default function VrmAvatar({
+  state,
+  width,
+  height,
+  onError,
+}: {
+  state: AssistantState;
+  width: number;
+  height: number;
+  onError: (message: string) => void;
+}) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+
+  useEffect(() => {
+    const host = hostRef.current;
+    const api = window.lyla;
+    if (!host || !api) return;
+    let disposed = false;
+    const fail = (message: string) => {
+      if (!disposed) onErrorRef.current(message);
+    };
+
+    // A fresh canvas per mount: a canvas whose context was lost can't be drawn on again.
+    const canvas = document.createElement('canvas');
+    host.appendChild(canvas);
+    const onLost = (e: Event) => {
+      e.preventDefault();
+      fail('the graphics context was lost');
+    };
+    canvas.addEventListener('webglcontextlost', onLost);
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
+    } catch (error) {
+      canvas.remove();
+      fail(error instanceof Error ? error.message : String(error));
+      return;
+    }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(width, height);
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(20, width / height, 0.1, 20);
+    const light = new THREE.DirectionalLight(0xffffff, Math.PI);
+    light.position.set(1, 1, 1).normalize();
+    scene.add(light, new THREE.AmbientLight(0xffffff, 0.8));
+    // What her eyes follow: the viewer, or off to the side while she thinks.
+    const gaze = new THREE.Object3D();
+    scene.add(gaze);
+
+    let cue: AvatarCue | null = null;
+    let cueStart = 0;
+    const unCue = api.onAvatarCue((c) => {
+      cue = c;
+      cueStart = performance.now() - c.atMs;
+    });
+
+    let vrm: VRM | null = null;
+    const bone = (name: VRMHumanBoneName) => vrm?.humanoid.getNormalizedBoneNode(name) ?? null;
+
+    void (async () => {
+      try {
+        const bytes = await api.loadAvatarModel();
+        if (!bytes) throw new Error('no model file');
+        const loader = new GLTFLoader();
+        loader.register((parser) => new VRMLoaderPlugin(parser));
+        const gltf = await loader.parseAsync(
+          bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
+          '',
+        );
+        const loaded = gltf.userData.vrm as VRM | undefined;
+        if (!loaded) throw new Error('the file has no VRM data');
+        if (disposed) {
+          VRMUtils.deepDispose(gltf.scene);
+          return;
+        }
+        VRMUtils.removeUnnecessaryVertices(gltf.scene);
+        VRMUtils.combineSkeletons(gltf.scene);
+        VRMUtils.rotateVRM0(loaded);
+        scene.add(loaded.scene);
+        vrm = loaded;
+        lowerArms();
+        frameCamera();
+      } catch (error) {
+        fail(error instanceof Error ? error.message : String(error));
+      }
+    })();
+
+    /** Out of the T-pose. Which way is "down" differs between VRM versions, so check and flip. */
+    function lowerArms(): void {
+      for (const [upper, lower, sign] of [
+        ['leftUpperArm', 'leftLowerArm', -1],
+        ['rightUpperArm', 'rightLowerArm', 1],
+      ] as const) {
+        const u = bone(upper);
+        const l = bone(lower);
+        if (!u || !l) continue;
+        u.rotation.z = sign * ARM_DOWN_RAD;
+        vrm!.update(0);
+        if (l.getWorldPosition(new THREE.Vector3()).y > u.getWorldPosition(new THREE.Vector3()).y) {
+          u.rotation.z = -sign * ARM_DOWN_RAD;
+        }
+      }
+    }
+
+    /** Head and shoulders, from wherever this model's head is. */
+    function frameCamera(): void {
+      vrm!.update(0);
+      const head = bone('head')?.getWorldPosition(new THREE.Vector3()) ?? new THREE.Vector3(0, 1.4, 0);
+      camera.position.set(head.x, head.y, head.z + 1.8);
+      camera.lookAt(head.x, head.y - 0.12, head.z);
+      gaze.position.copy(camera.position);
+      if (vrm!.lookAt) vrm!.lookAt.target = gaze;
+    }
+
+    const moodWeight: Record<Mood, number> = { happy: 0, sad: 0, angry: 0, surprised: 0, relaxed: 0 };
+    let mouth = 0;
+    let headYaw = 0;
+    let headRoll = 0;
+    let last = 0;
+    let prev = performance.now();
+    let blinkAt = prev + 2000 + Math.random() * 4000;
+    let raf = 0;
+
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+      const s = stateRef.current;
+      // A small allowance so 30 fps on a 60 Hz screen doesn't drop to 20.
+      if (!vrm || now - last < frameIntervalMs(s) - 4) return;
+      last = now;
+      const dt = Math.min((now - prev) / 1000, 0.25);
+      prev = now;
+      const t = now / 1000;
+      const ease = (k: number) => Math.min(1, dt * k);
+      const faces = vrm.expressionManager;
+
+      let blink = 0;
+      if (now >= blinkAt) {
+        const p = (now - blinkAt) / BLINK_MS;
+        if (p < 1) blink = Math.sin(p * Math.PI);
+        else blinkAt = now + 2000 + Math.random() * 4000;
+      }
+      faces?.setValue('blink', blink);
+
+      const elapsed = now - cueStart;
+      const level = s === 'speaking' && cue ? levelAt(cue.levels, cue.frameMs, elapsed) : 0;
+      mouth += (level - mouth) * ease(20);
+      faces?.setValue('aa', mouth);
+
+      const cueMood = cue && elapsed < cue.levels.length * cue.frameMs ? cue.mood : null;
+      const mood = (s === 'speaking' ? cueMood : null) ?? stateMood(s);
+      for (const m of MOODS) {
+        moodWeight[m] += ((m === mood ? 1 : 0) - moodWeight[m]) * ease(1 / MOOD_EASE_S);
+        faces?.setValue(m, moodWeight[m]);
+      }
+
+      const thinking = s === 'thinking' || s === 'working';
+      headYaw += (Math.sin(t * 0.5) * 0.05 + (thinking ? 0.15 : 0) - headYaw) * ease(4);
+      headRoll += (Math.sin(t * 0.37) * 0.03 + (s === 'listening' ? 0.08 : 0) - headRoll) * ease(4);
+      const head = bone('head');
+      if (head) {
+        head.rotation.y = headYaw;
+        head.rotation.z = headRoll;
+      }
+      const breath = Math.sin((t * 2 * Math.PI) / 4);
+      const spine = bone('spine');
+      const chest = bone('chest');
+      if (spine) spine.rotation.x = breath * 0.015;
+      if (chest) chest.rotation.x = breath * 0.01;
+      gaze.position.set(camera.position.x + (thinking ? 0.5 : 0), camera.position.y + (thinking ? 0.3 : 0), camera.position.z);
+
+      vrm.update(dt);
+      renderer.render(scene, camera);
+    };
+    raf = requestAnimationFrame(tick);
+
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(raf);
+      unCue();
+      canvas.removeEventListener('webglcontextlost', onLost);
+      if (vrm) VRMUtils.deepDispose(vrm.scene);
+      renderer.dispose();
+      renderer.forceContextLoss();
+      canvas.remove();
+    };
+  }, [width, height]);
+
+  return <div ref={hostRef} className="vrm-avatar" style={{ width, height }} aria-label={`LYLA is ${state}`} />;
+}
