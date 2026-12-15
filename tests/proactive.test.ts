@@ -247,6 +247,18 @@ describe('local decision', () => {
   }
   const opts = (fn: typeof fetch) => ({ baseUrl: 'http://127.0.0.1:11434/v1/', model: 'gemma4:12b', fetch: fn });
 
+  it('asks for the answer without thinking first', async () => {
+    // Thinking ran 250 to 1,600 tokens per decision on gemma4 and sometimes left no readable answer.
+    const { fn, calls } = fakeFetch('{"speak":false,"about":""}');
+    await decideLocally(input, opts(fn));
+    expect(calls[0]!.body.think).toBe(false);
+  });
+
+  it('an unreadable answer is quoted in the error, so the log shows what came back', async () => {
+    const { fn } = fakeFetch('Sure! The user seems busy.');
+    await expect(decideLocally(input, opts(fn))).rejects.toThrow(/Sure! The user seems busy\./);
+  });
+
   it('posts to /api/chat with keep_alive 1m, no streaming, a schema and the image', async () => {
     const { fn, calls } = fakeFetch('{"speak":false,"about":""}');
     await decideLocally(input, opts(fn));

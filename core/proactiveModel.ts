@@ -61,6 +61,8 @@ export async function decideLocally(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model: opts.model,
+      // Thinking cost 10x the time and GPU, gave the same answers, and sometimes left no readable reply.
+      think: false,
       stream: false,
       // Free the graphics memory soon after; the next glance pays a reload.
       keep_alive: '1m',
@@ -74,8 +76,11 @@ export async function decideLocally(
     throw new Error(`Local model error ${response.status}: ${(await response.text().catch(() => '')).slice(0, 200)}`);
   }
   const json = (await response.json()) as { message?: { content?: unknown } };
-  const parsed = parseJsonObject(typeof json.message?.content === 'string' ? json.message.content : '');
-  if (!parsed || typeof parsed.speak !== 'boolean') throw new Error('Local model gave no usable decision.');
+  const content = typeof json.message?.content === 'string' ? json.message.content : '';
+  const parsed = parseJsonObject(content);
+  if (!parsed || typeof parsed.speak !== 'boolean') {
+    throw new Error(`Local model gave no usable decision: ${JSON.stringify(content.slice(0, 200))}`);
+  }
   const about = typeof parsed.about === 'string' ? parsed.about.trim() : '';
   return parsed.speak && about ? { speak: true, about } : { speak: false, about: '' };
 }
