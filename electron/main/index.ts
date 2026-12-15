@@ -180,7 +180,11 @@ function createWindow(): void {
 
 function avatarInfo(): AvatarInfo {
   const config = assistant?.getConfig() ?? loadConfig();
-  return { mode: config.companion.avatar, modelStamp: avatarStamp(avatarModelPath(app.getPath('userData'))) };
+  return {
+    mode: config.companion.avatar,
+    modelStamp: avatarStamp(avatarModelPath(app.getPath('userData'))),
+    offsetY: config.companion.avatarOffsetY,
+  };
 }
 
 /** To the main window and the overlay. */

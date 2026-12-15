@@ -13,11 +13,13 @@ const ARM_DOWN_RAD = 1.2;
 /** LYLA as a VRM character: head and shoulders, blinking, breathing, talking with her voice. */
 export default function VrmAvatar({
   state,
+  offsetY,
   width,
   height,
   onError,
 }: {
   state: AssistantState;
+  offsetY: number;
   width: number;
   height: number;
   onError: (message: string) => void;
@@ -25,6 +27,9 @@ export default function VrmAvatar({
   const hostRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
+  // Read every frame, so moving the Settings slider reframes her without reloading the model.
+  const offsetRef = useRef(offsetY);
+  offsetRef.current = offsetY;
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
 
@@ -120,14 +125,22 @@ export default function VrmAvatar({
       }
     }
 
+    // Where her head is at rest; the camera frames from here, not from the swaying head.
+    const headRest = new THREE.Vector3(0, 1.4, 0);
+
     /** Head and shoulders, from wherever this model's head is. */
     function frameCamera(): void {
       vrm!.update(0);
-      const head = bone('head')?.getWorldPosition(new THREE.Vector3()) ?? new THREE.Vector3(0, 1.4, 0);
-      camera.position.set(head.x, head.y, head.z + 1.8);
-      camera.lookAt(head.x, head.y - 0.12, head.z);
-      gaze.position.copy(camera.position);
+      bone('head')?.getWorldPosition(headRest);
+      placeCamera();
       if (vrm!.lookAt) vrm!.lookAt.target = gaze;
+    }
+
+    /** Moving the camera down makes her sit higher in the frame. */
+    function placeCamera(): void {
+      const y = headRest.y - offsetRef.current / 100;
+      camera.position.set(headRest.x, y, headRest.z + 1.8);
+      camera.lookAt(headRest.x, y - 0.12, headRest.z);
     }
 
     const moodWeight: Record<Mood, number> = { happy: 0, sad: 0, angry: 0, surprised: 0, relaxed: 0 };
@@ -184,6 +197,7 @@ export default function VrmAvatar({
       const chest = bone('chest');
       if (spine) spine.rotation.x = breath * 0.015;
       if (chest) chest.rotation.x = breath * 0.01;
+      placeCamera();
       gaze.position.set(camera.position.x + (thinking ? 0.5 : 0), camera.position.y + (thinking ? 0.3 : 0), camera.position.z);
 
       vrm.update(dt);

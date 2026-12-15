@@ -8,6 +8,8 @@ export type AvatarMode = 'orb' | 'vrm';
 export interface AvatarInfo {
   mode: AvatarMode;
   modelStamp: number | null;
+  /** Centimetres up (+) or down (−) in the frame. */
+  offsetY: number;
 }
 
 /** One spoken clip's mouth movement, sent when it starts playing. `atMs` is how far in playback already was. */

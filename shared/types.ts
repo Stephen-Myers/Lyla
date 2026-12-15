@@ -242,6 +242,8 @@ export interface CompanionConfig {
   localModel: string;
   /** The orb, or the 3D character from `avatar/avatar.vrm` (the orb while there is no file). */
   avatar: AvatarMode;
+  /** Centimetres to move the 3D character up (+) or down (−) in her frame, for models whose head is cut off. */
+  avatarOffsetY: number;
 }
 
 export type FactKind = 'fact' | 'preference' | 'person' | 'goal' | 'event' | 'note';

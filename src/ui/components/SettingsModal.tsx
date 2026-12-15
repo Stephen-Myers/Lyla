@@ -630,6 +630,24 @@ export function SettingsModal({
             )}
           </div>
 
+          {draft.companion.avatar === 'vrm' && (
+            <div className="field">
+              <label>Her height in the frame ({draft.companion.avatarOffsetY > 0 ? '+' : ''}{draft.companion.avatarOffsetY})</label>
+              <input
+                type="range"
+                min={-40}
+                max={40}
+                value={draft.companion.avatarOffsetY}
+                onChange={(e) =>
+                  setDraft({ ...draft, companion: { ...draft.companion, avatarOffsetY: Number(e.target.value) } })
+                }
+              />
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
+                Slide left if the top of her head is cut off, right if she sits too low.
+              </span>
+            </div>
+          )}
+
           <div className="field">
             <label>Apps that can be fullscreen without hiding LYLA</label>
             <input

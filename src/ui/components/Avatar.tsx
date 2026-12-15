@@ -39,6 +39,7 @@ export function Avatar({
       <VrmAvatar
         key={stamp}
         state={state}
+        offsetY={info?.offsetY ?? 0}
         width={width}
         height={height}
         onError={(message) => {
