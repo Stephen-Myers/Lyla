@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
   frameIntervalMs,
   isAvatarCue,
@@ -9,6 +12,7 @@ import {
   stateMood,
 } from '../shared/avatar';
 import { keepBottomRight, overlaySize } from '../electron/main/companionRules';
+import { avatarStamp, installAvatarFile, readAvatarModel } from '../electron/main/avatarFile';
 
 describe('moodFromText', () => {
   it.each([
@@ -73,5 +77,45 @@ describe('avatar rules', () => {
     expect(overlaySize('orb')).toEqual({ width: 340, height: 260 });
     expect(overlaySize('vrm')).toEqual({ width: 360, height: 480 });
     expect(keepBottomRight({ x: 1000, y: 700 }, overlaySize('orb'), overlaySize('vrm'))).toEqual({ x: 980, y: 480 });
+  });
+});
+
+describe('installAvatarFile', () => {
+  let dir: string;
+  let src: string;
+  let dest: string;
+  const write = (file: string, text: string) => fs.writeFileSync(file, text, 'latin1');
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lyla-avatar-'));
+    src = path.join(dir, 'pick.vrm');
+    dest = path.join(dir, 'avatar', 'avatar.vrm');
+  });
+
+  it('copies a VRM and stamps it', () => {
+    write(src, 'glTF....');
+    expect(installAvatarFile(src, dest)).toEqual({ ok: true });
+    expect(Buffer.from(readAvatarModel(dest)!).toString()).toBe('glTF....');
+    expect(avatarStamp(dest)).toBeTypeOf('number');
+  });
+
+  it('refuses a non-VRM and keeps the current model', () => {
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    write(dest, 'glTFold');
+    write(src, 'PK\x03\x04');
+    expect(installAvatarFile(src, dest)).toEqual({
+      ok: false,
+      message: "That file isn't a VRM model. In VRoid Studio use Export → Export as VRM.",
+    });
+    expect(Buffer.from(readAvatarModel(dest)!).toString()).toBe('glTFold');
+  });
+
+  it('refuses a file over the limit', () => {
+    write(src, 'glTF....');
+    expect(installAvatarFile(src, dest, 4)).toEqual({ ok: false, message: 'That model is over 200 MB.' });
+  });
+
+  it('reads nothing when there is no model', () => {
+    expect(readAvatarModel(dest)).toBeNull();
+    expect(avatarStamp(dest)).toBeNull();
   });
 });

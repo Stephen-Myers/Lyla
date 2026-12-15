@@ -15,9 +15,8 @@ import { logger } from '../../core/logging';
 import { IPC, type LylaConfig } from '../../shared/types';
 import type { Rect } from '../../vision/types';
 import type { MicEntry, WindowInspector } from '../../vision/window/inspector';
-import { micInUse, overlayPosition, shouldBeQuiet } from './companionRules';
+import { keepBottomRight, micInUse, overlayPosition, overlaySize, shouldBeQuiet } from './companionRules';
 
-const OVERLAY_SIZE = { width: 340, height: 260 };
 const QUIET_POLL_MS = 3000;
 
 export interface CompanionDeps {
@@ -49,17 +48,18 @@ export function startCompanion(deps: CompanionDeps): Companion {
   let suspended = false;
   let ready = false;
   let updateVersion: string | null = null;
+  let size = overlaySize(deps.getConfig().companion.avatar);
 
   const place = () =>
     overlayPosition(
       deps.getConfig().companion.overlayPosition,
       screen.getAllDisplays().map((d) => d.workArea),
       screen.getPrimaryDisplay().workArea,
-      OVERLAY_SIZE,
+      size,
     );
 
   const overlay = new BrowserWindow({
-    ...OVERLAY_SIZE,
+    ...size,
     ...place(),
     title: 'LYLA overlay',
     frame: false,
@@ -102,7 +102,7 @@ export function startCompanion(deps: CompanionDeps): Companion {
 
   // setBounds, not setPosition: moving between screens with different scaling can resize a window.
   const moveTo = (x: number, y: number) => {
-    if (!overlay.isDestroyed()) overlay.setBounds({ x: Math.round(x), y: Math.round(y), ...OVERLAY_SIZE });
+    if (!overlay.isDestroyed()) overlay.setBounds({ x: Math.round(x), y: Math.round(y), ...size });
   };
   const replace = () => {
     const p = place();
@@ -205,7 +205,22 @@ export function startCompanion(deps: CompanionDeps): Companion {
     tray.setContextMenu(Menu.buildFromTemplate(items));
   }
 
+  /** Orb ↔ 3D character: change the window's size without moving what's on screen. */
+  function resize(): void {
+    const next = overlaySize(deps.getConfig().companion.avatar);
+    if (overlay.isDestroyed() || (next.width === size.width && next.height === size.height)) return;
+    const [x, y] = overlay.getPosition();
+    const pos = keepBottomRight({ x: x!, y: y! }, size, next);
+    size = next;
+    moveTo(pos.x, pos.y);
+    // A saved spot is the top-left corner, so it must follow; with none, placement is already bottom-right.
+    if (deps.getConfig().companion.overlayPosition) {
+      deps.applyConfig({ companion: { ...deps.getConfig().companion, overlayPosition: pos } });
+    }
+  }
+
   function refresh(): void {
+    resize();
     rebuildMenu();
     applyState();
   }

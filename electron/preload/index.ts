@@ -17,6 +17,7 @@ import {
   type UiMode,
   type VoiceClip,
 } from '../../shared/types';
+import type { AvatarCue, AvatarInfo } from '../../shared/avatar';
 
 export interface LylaBridge {
   getConfig: () => Promise<LylaConfig>;
@@ -41,6 +42,15 @@ export interface LylaBridge {
   voiceSpeech: (event: 'start' | 'drop') => void;
   /** Every queued clip has finished playing. */
   playbackIdle: () => void;
+  getAvatar: () => Promise<AvatarInfo>;
+  onAvatarChanged: (cb: (info: AvatarInfo) => void) => () => void;
+  /** The chosen .vrm file's bytes, or null when there is none. */
+  loadAvatarModel: () => Promise<Uint8Array | null>;
+  /** Opens a file picker in the main window and copies the chosen .vrm in. */
+  chooseAvatar: () => Promise<{ ok: boolean; message: string }>;
+  /** Main window only: mouth movement for the clip that just started playing. */
+  avatarCue: (cue: AvatarCue) => void;
+  onAvatarCue: (cb: (cue: AvatarCue) => void) => () => void;
   getPluginSnapshot: (id: string) => Promise<unknown>;
   pluginAction: (id: string, action: string, args?: unknown) => Promise<PluginActionResult>;
   onPluginSnapshot: (cb: (payload: { id: string; snapshot: unknown }) => void) => () => void;
@@ -128,6 +138,20 @@ const bridge: LylaBridge = {
   voiceClip: (clip) => ipcRenderer.invoke(IPC.VOICE_CLIP, clip),
   voiceSpeech: (event) => ipcRenderer.send(IPC.VOICE_SPEECH, event),
   playbackIdle: () => ipcRenderer.send(IPC.PLAYBACK_IDLE),
+  getAvatar: () => ipcRenderer.invoke(IPC.GET_AVATAR),
+  onAvatarChanged: (cb) => {
+    const listener = (_event: IpcRendererEvent, info: AvatarInfo) => cb(info);
+    ipcRenderer.on(IPC.AVATAR_CHANGED, listener);
+    return () => ipcRenderer.removeListener(IPC.AVATAR_CHANGED, listener);
+  },
+  loadAvatarModel: () => ipcRenderer.invoke(IPC.LOAD_AVATAR_MODEL),
+  chooseAvatar: () => ipcRenderer.invoke(IPC.CHOOSE_AVATAR),
+  avatarCue: (cue) => ipcRenderer.send(IPC.AVATAR_CUE, cue),
+  onAvatarCue: (cb) => {
+    const listener = (_event: IpcRendererEvent, cue: AvatarCue) => cb(cue);
+    ipcRenderer.on(IPC.AVATAR_CUE, listener);
+    return () => ipcRenderer.removeListener(IPC.AVATAR_CUE, listener);
+  },
   getPluginSnapshot: (id) => ipcRenderer.invoke(IPC.GET_PLUGIN_SNAPSHOT, id),
   pluginAction: (id, action, args) => ipcRenderer.invoke(IPC.PLUGIN_ACTION, id, action, args ?? {}),
   onPluginSnapshot: (cb) => {

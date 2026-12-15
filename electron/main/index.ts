@@ -32,6 +32,8 @@ import { preprocessWithElectron } from '../../vision/preprocess/electron';
 import { PrivacyManager } from '../../vision/privacy';
 import { ScreenManager } from '../../vision/ScreenManager';
 import { createWindowInspector } from '../../vision/window/create';
+import { isAvatarCue, type AvatarInfo } from '../../shared/avatar';
+import { avatarModelPath, avatarStamp, installAvatarFile, readAvatarModel } from './avatarFile';
 import { startCompanion, type Companion } from './companion';
 import { startUpdater } from './updater';
 import { createPushToTalk } from './pushToTalk';
@@ -176,6 +178,11 @@ function createWindow(): void {
   });
 }
 
+function avatarInfo(): AvatarInfo {
+  const config = assistant?.getConfig() ?? loadConfig();
+  return { mode: config.companion.avatar, modelStamp: avatarStamp(avatarModelPath(app.getPath('userData'))) };
+}
+
 /** To the main window and the overlay. */
 function broadcast(channel: string, payload: unknown): void {
   for (const win of BrowserWindow.getAllWindows()) win.webContents.send(channel, payload);
@@ -298,6 +305,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.SET_CONFIG, (_event, partial: Partial<LylaConfig>) => {
     const next = applyConfig(partial);
     companion?.refresh();
+    broadcast(IPC.AVATAR_CHANGED, avatarInfo());
     // Turning off "Save screenshots" removes the ones already saved.
     janitor?.sweep();
     return next;
@@ -460,6 +468,31 @@ function registerIpc(): void {
     } else if (what === 'drop') assistant?.cancelListening();
   });
   ipcMain.on(IPC.PLAYBACK_IDLE, () => assistant?.playbackIdle());
+
+  ipcMain.handle(IPC.GET_AVATAR, () => avatarInfo());
+  ipcMain.handle(IPC.LOAD_AVATAR_MODEL, () => readAvatarModel(avatarModelPath(app.getPath('userData'))));
+  ipcMain.handle(IPC.CHOOSE_AVATAR, async (): Promise<{ ok: boolean; message: string }> => {
+    if (!mainWindow) return { ok: false, message: 'LYLA is not ready.' };
+    const picked = await dialog.showOpenDialog(mainWindow, {
+      title: "Choose LYLA's 3D model",
+      properties: ['openFile'],
+      filters: [{ name: 'VRM model', extensions: ['vrm'] }],
+    });
+    const file = picked.filePaths[0];
+    if (picked.canceled || !file) return { ok: false, message: '' };
+    try {
+      const result = installAvatarFile(file, avatarModelPath(app.getPath('userData')));
+      if (!result.ok) return result;
+      logger.info('avatar', `Model set from ${path.basename(file)}`);
+      broadcast(IPC.AVATAR_CHANGED, avatarInfo());
+      return { ok: true, message: `${path.basename(file)} loaded.` };
+    } catch (error) {
+      return { ok: false, message: `Couldn't copy the model: ${error instanceof Error ? error.message : String(error)}` };
+    }
+  });
+  ipcMain.on(IPC.AVATAR_CUE, (_event, cue: unknown) => {
+    if (isAvatarCue(cue)) broadcast(IPC.AVATAR_CUE, cue);
+  });
 
   ipcMain.handle(IPC.RUN_COMMAND, async (_event, command: string) => {
     if (!assistant) return;

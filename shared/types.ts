@@ -456,6 +456,13 @@ export const IPC = {
   VOICE_SPEECH: 'lyla:voice-speech',
   /** Main window → main: every queued clip has finished playing. */
   PLAYBACK_IDLE: 'lyla:playback-idle',
+  GET_AVATAR: 'lyla:get-avatar',
+  LOAD_AVATAR_MODEL: 'lyla:load-avatar-model',
+  CHOOSE_AVATAR: 'lyla:choose-avatar',
+  /** Main → every window: the avatar mode or model file changed. */
+  AVATAR_CHANGED: 'lyla:avatar-changed',
+  /** Main window → main → every window: mouth movement for the clip that just started playing. */
+  AVATAR_CUE: 'lyla:avatar-cue',
 } as const;
 
 /** `source: 'hands-free'` marks clips push-to-talk didn't ask for, so they don't end a push-to-talk recording. */
