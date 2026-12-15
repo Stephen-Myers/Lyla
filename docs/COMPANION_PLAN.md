@@ -177,6 +177,8 @@ A setting controls how much freedom she gets: *auto-save everything*, or *auto-s
 
 **Avatar.** Make it an original character (no existing IP). Recommendation: **VRM through `three.js` + `@pixiv/three-vrm`**. It's an open format, and VRoid Studio can produce an original LYLA model. Lip sync can come from audio amplitude (a WebAudio `AnalyserNode`), with visemes later. Expressions come from assistant state plus sentiment tags the model emits ("[smile]", stripped before TTS). Render at about 30 fps when active, about 10 fps when idle, and 0 when hidden. Keep the CSS holo as the low-power fallback. Live2D also works, but the Cubism SDK has licensing terms to check.
 
+**Status (Phase 6, 2026-12-15):** the VRM character is built to `docs/superpowers/specs/2026-12-15-avatar-design.md`. Settings → Companion picks Orb or 3D character and copies a chosen `.vrm` to `avatar/avatar.vrm`. She shows head and shoulders in the overlay (which grows to 360×480) and the main window. She blinks, breathes and sways, her mouth follows her voice's loudness, and her face follows her state and ElevenLabs v4 tags. She draws at 30 fps when active, 10 fps idle, and not at all when hidden. three.js loads only in 3D mode. Lip-sync levels are decoded in the main window and relayed to the overlay, because the main window is often minimized. Rules are in `shared/avatar.ts`, with tests in `tests/avatar.test.ts`. Not built: walking around the desktop, cursor-following eyes, visemes, gestures, and expressions for voices without tags. Tuning with the real model is still to do.
+
 ---
 
 ## Part 4: Talking to you (voice + proactivity)
@@ -224,12 +226,12 @@ TRIGGER  →  GATE  →  LOOK  →  DECIDE  →  DELIVER  →  LEARN
 | **3. Companion shell** ✅ | Overlay window on any monitor, tray, quiet mode (fullscreen, mic, Do Not Disturb), power pauses, sandbox and CSP, icon, installer, auto-update. Auto-start, hide-to-tray and code signing dropped by choice (see Part 3) | Done 2026-12-11 | 0 |
 | **4. Voice** | Push-to-talk STT, sentence-by-sentence TTS, barge-in, playback events driving the avatar, then VAD | Push-to-talk, sentence TTS, barge-in, playback events built 2026-12-12; VAD next | 3 |
 | **5. Proactive engine** | Triggers, gate, change detection, local ambient vision, decide/deliver/learn loop, cost meter | Done: proactive loop and local glances 2026-12-13, cost meter 2026-12-14 | 2, 3 |
-| **6. Avatar** | VRM character, lip sync, expressions, idle animations, low-power mode | 2+ weeks | 3, 4 |
+| **6. Avatar** | VRM character, lip sync, expressions, idle animations, low-power mode | VRM character built 2026-12-15; tuning with the real model next | 3, 4 |
 
 Phase 0 and Phase 1 are cheap and make everything after them cheaper to run. Memory comes before proactivity because she needs something to talk about. The overlay comes before the avatar because the avatar needs a place to live.
 
 ### Decisions needed from you
 1. ~~**Ambient vision: local or cloud?**~~ Local: `gemma4:12b` looks and decides, the main model writes the line (2026-12-13).
 2. **How freely she saves memories:** auto, auto except sensitive facts, or always ask.
-3. **Avatar:** VRM 3D, Live2D 2D, or keep the holographic orb.
+3. ~~**Avatar:** VRM 3D, Live2D 2D, or keep the holographic orb.~~ VRM 3D, an original LYLA made in VRoid Studio (2026-12-15).
 4. **Main chat model and provider.** This decides whether one-call vision and prompt caching apply.

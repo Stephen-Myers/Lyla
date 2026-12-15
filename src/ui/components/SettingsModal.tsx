@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useAvatarInfo } from '../hooks/useAvatarInfo';
 import type {
   LlmProviderId,
   LylaConfig,
@@ -33,6 +34,8 @@ export function SettingsModal({
   const setMemory = (patch: Partial<MemoryConfig>) => setDraft({ ...draft, memory: { ...draft.memory, ...patch } });
   const setVoice = (patch: Partial<VoiceConfig>) => setDraft({ ...draft, voice: { ...draft.voice, ...patch } });
   const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
+  const avatarInfo = useAvatarInfo();
+  const [avatarNote, setAvatarNote] = useState('');
   useEffect(() => {
     navigator.mediaDevices
       ?.enumerateDevices()
@@ -594,6 +597,36 @@ export function SettingsModal({
               />{' '}
               Show the overlay (drag her to any monitor)
             </label>
+          </div>
+
+          <div className="field">
+            <label>Avatar</label>
+            <select
+              value={draft.companion.avatar}
+              onChange={(e) =>
+                setDraft({ ...draft, companion: { ...draft.companion, avatar: e.target.value as 'orb' | 'vrm' } })
+              }
+            >
+              <option value="orb">Orb</option>
+              <option value="vrm">3D character</option>
+            </select>
+            <button
+              className="mode-btn"
+              type="button"
+              onClick={() =>
+                void window.lyla?.chooseAvatar().then((result) => {
+                  setAvatarNote(result.message);
+                  if (result.ok) setDraft((d) => ({ ...d, companion: { ...d.companion, avatar: 'vrm' } }));
+                })
+              }
+            >
+              Choose .vrm file…
+            </button>
+            {(avatarNote || (draft.companion.avatar === 'vrm' && avatarInfo?.modelStamp === null)) && (
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
+                {avatarNote || 'No model chosen yet; she stays the orb.'}
+              </span>
+            )}
           </div>
 
           <div className="field">
