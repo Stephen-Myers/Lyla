@@ -127,6 +127,15 @@ describe('sentence splitter', () => {
     expect(s.flush()).toEqual(['And']);
   });
 
+  it('never sends a piece with no words, since ElevenLabs rejects tag- or emoji-only text', () => {
+    expect(feed(['[long pause]\nThat was a close one, honestly.'])).toEqual([
+      '[long pause] That was a close one, honestly.',
+    ]);
+    expect(feed(['Nice work on that build. [laughs]'])).toEqual(['Nice work on that build.']);
+    expect(feed(['Nice work on that build. ', '😄'])).toEqual(['Nice work on that build.']);
+    expect(feed(['[sighs] 😴'])).toEqual([]);
+  });
+
   it('joins short pieces to the next sentence', () => {
     expect(feed(['Sure! ', 'I can look at that for you. '])).toEqual(['Sure! I can look at that for you.']);
     expect(feed(['Hi.'])).toEqual(['Hi.']);

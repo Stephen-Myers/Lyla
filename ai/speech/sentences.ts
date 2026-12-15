@@ -1,12 +1,15 @@
 /** Cuts a streamed reply into sentences, so speech can start before the reply ends. */
 
 import { textForSpeech } from './providers';
+import { stripVoiceTags } from '../../shared/voiceTags';
 
 /** Shorter pieces ("Sure!") wait and join the next sentence, so clips aren't choppy. */
 export const MIN_PIECE_CHARS = 12;
 
 const BOUNDARY = /[.!?…]+["')\]]*\s+|\n+/g;
 const fenceCount = (text: string) => text.split('```').length - 1;
+/** ElevenLabs refuses a piece that is empty once tags and emojis are removed. */
+const hasWords = (text: string) => /[\p{L}\p{N}]/u.test(stripVoiceTags(text));
 
 export class SentenceSplitter {
   private pending = '';
@@ -24,7 +27,7 @@ export class SentenceSplitter {
       const candidate = this.pending.slice(0, end);
       if (fenceCount(candidate) % 2 === 0) {
         const spoken = textForSpeech(candidate);
-        if (!spoken || spoken.length >= MIN_PIECE_CHARS) {
+        if (!spoken || (hasWords(spoken) && spoken.length >= MIN_PIECE_CHARS)) {
           if (spoken) out.push(spoken);
           this.pending = this.pending.slice(end);
           boundary.lastIndex = 0;
@@ -44,7 +47,7 @@ export class SentenceSplitter {
     this.pending = '';
     this.offset = 0;
     const spoken = textForSpeech(rest);
-    return spoken ? [spoken] : [];
+    return hasWords(spoken) ? [spoken] : [];
   }
 }
 
