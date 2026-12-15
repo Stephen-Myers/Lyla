@@ -6,6 +6,7 @@ import { DEFAULT_CONFIG, mergeConfig } from '../config/defaults';
 import { LylaAssistant } from '../core/assistant';
 import type { ChatMessage } from '../shared/types';
 import { bubbleMessage } from '../src/ui/overlayBubble';
+import { companionToSave } from '../src/ui/settingsSave';
 import {
   isFullscreen,
   micInUse,
@@ -198,5 +199,19 @@ describe('overlay bubble', () => {
     const empty = { ...msg('e', 'assistant', 'streaming'), content: '' };
     expect(bubbleMessage([empty], new Set())).toBeNull();
     expect(bubbleMessage([msg('x', 'assistant', 'error')], new Set())).toBeNull();
+  });
+});
+
+describe('saving Settings', () => {
+  it('sends every companion setting except the dragged position', () => {
+    const saved = companionToSave({
+      overlay: true,
+      allowFullscreenApps: ['x'],
+      overlayPosition: { x: 1, y: 2 },
+      localModel: 'm',
+      avatar: 'vrm',
+    });
+    expect(saved).toEqual({ overlay: true, allowFullscreenApps: ['x'], localModel: 'm', avatar: 'vrm' });
+    expect('overlayPosition' in saved).toBe(false);
   });
 });

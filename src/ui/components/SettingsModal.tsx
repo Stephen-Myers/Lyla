@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useAvatarInfo } from '../hooks/useAvatarInfo';
+import { companionToSave } from '../settingsSave';
 import type {
   LlmProviderId,
   LylaConfig,
@@ -774,12 +775,7 @@ export function SettingsModal({
                 voice: draft.voice,
                 vision: draft.vision,
                 memory: draft.memory,
-                // Position left out: the main process keeps the latest one from dragging.
-                companion: {
-                  overlay: draft.companion.overlay,
-                  allowFullscreenApps: draft.companion.allowFullscreenApps,
-                  localModel: draft.companion.localModel,
-                } as LylaConfig['companion'],
+                companion: companionToSave(draft.companion) as LylaConfig['companion'],
                 usage: draft.usage,
                 plugins: draft.plugins,
               })
