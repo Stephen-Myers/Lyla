@@ -5,7 +5,7 @@ import type { BrowserTab, WindowInspector } from '../vision/window/inspector';
 const MAX_LISTED = 40;
 
 /** Letters and digits only, so "git hub" finds "GitHub" and "netflix!" finds "Netflix". */
-const compact = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+export const compact = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
 /** Tabs whose title matches: an exact title first, then the words run together, then every word anywhere. */
 export function matchTabs(tabs: BrowserTab[], query: string): BrowserTab[] {

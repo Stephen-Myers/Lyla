@@ -36,6 +36,7 @@ import { ToolRegistry } from '../tools/types';
 import { collectTelemetry, registerBuiltinTools } from '../tools/builtin';
 import { registerVisionTools } from '../tools/vision';
 import { registerBrowserTabTool } from '../tools/browserTabs';
+import { registerAppWindowTool } from '../tools/appWindows';
 import type { WindowInspector } from '../vision/window/inspector';
 import { logger } from './logging';
 import { PrivacyManager } from '../vision/privacy';
@@ -127,7 +128,7 @@ export interface AssistantOptions {
   pluginSource?: PluginSource;
   /** URL the renderer imports a plugin's renderer.js from. */
   pluginRendererUrl?: (id: string, file: string, version: string) => string | null;
-  /** The window helper; with one, she can switch browser tabs. */
+  /** The window helper; with one, she can switch browser tabs and minimize or close apps. */
   windowInspector?: WindowInspector;
 }
 
@@ -203,7 +204,10 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       });
     registerBuiltinTools(this.tools, this.memory);
     registerVisionTools(this.tools, this.screens);
-    if (options.windowInspector) registerBrowserTabTool(this.tools, options.windowInspector);
+    if (options.windowInspector) {
+      registerBrowserTabTool(this.tools, options.windowInspector);
+      registerAppWindowTool(this.tools, options.windowInspector);
+    }
     this.screens.setVision(this.meteredVision(createVisionProvider(config.llm, config.vision)));
     this.screens.on('VisualContextUpdated', () => this.emitSnapshot());
     this.screens.on('ScreenChanged', () => this.emitSnapshot());
@@ -1407,6 +1411,7 @@ function humanizeTool(name: string): string {
     web_search: 'Searching the web',
     read_web_page: 'Reading a web page',
     switch_browser_tab: 'Switching browser tab',
+    manage_window: 'Managing a window',
     memory_remember: 'Storing memory',
     memory_recall: 'Recalling memory',
     memory_forget: 'Forgetting memory',

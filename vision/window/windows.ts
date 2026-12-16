@@ -1,5 +1,14 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import type { BrowserTab, ForegroundWindow, MicEntry, TabSwitch, WindowInspector } from './inspector';
+import type {
+  AppWindow,
+  BrowserTab,
+  ForegroundWindow,
+  MicEntry,
+  TabSwitch,
+  WindowAction,
+  WindowActionResult,
+  WindowInspector,
+} from './inspector';
 
 /**
  * One PowerShell process stays running and answers each request with one line
@@ -20,6 +29,9 @@ public static class LylaFg {
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
   public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
 }
 "@
@@ -119,11 +131,43 @@ function Select-LylaTab($req) {
   }
   return '{"ok":false,"error":"That browser window is closed."}'
 }
+# The taskbar and desktop are windows too; they're never offered.
+$LylaShellClasses = @('Shell_TrayWnd', 'Shell_SecondaryTrayWnd', 'Progman', 'WorkerW')
+function Get-LylaWindows {
+  Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+  $A = [System.Windows.Automation.AutomationElement]
+  $items = @()
+  foreach ($w in $A::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+    $c = $w.Current
+    if (-not $c.Name -or $LylaShellClasses -contains $c.ClassName) { continue }
+    $h = [IntPtr]$c.NativeWindowHandle
+    if ($h -eq [IntPtr]::Zero -or -not [LylaFg]::IsWindowVisible($h)) { continue }
+    $p = Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue
+    $items += @{ window = [int64]$c.NativeWindowHandle; process = if ($p) { $p.ProcessName } else { '' }; processId = [int]$c.ProcessId; title = $c.Name; minimized = [LylaFg]::IsIconic($h) }
+  }
+  return (ConvertTo-Json -Compress -InputObject @($items))
+}
+function Set-LylaWindow($req) {
+  $h = [IntPtr][int64]$req.window
+  if (-not [LylaFg]::IsWindow($h)) { return '{"ok":false,"error":"That window is already gone."}' }
+  switch ($req.action) {
+    'minimize' { [void][LylaFg]::ShowWindow($h, 6) }
+    'restore' { [void][LylaFg]::ShowWindow($h, 9); [void][LylaFg]::SetForegroundWindow($h) }
+    # WM_CLOSE, the same as clicking X: the app can still ask to save. Nothing is force-quit.
+    'close' { [void][LylaFg]::PostMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
+    default { return '{"ok":false,"error":"Unknown window action."}' }
+  }
+  return '{"ok":true}'
+}
 while ($true) {
   $line = [Console]::In.ReadLine()
   if ($null -eq $line) { break }
   if ($line -eq 'mic') {
     try { $out = Get-LylaMic } catch { $out = 'null' }
+  } elseif ($line -eq 'windows') {
+    try { $out = Get-LylaWindows } catch { $out = 'null' }
+  } elseif ($line.StartsWith('window ')) {
+    try { $out = Set-LylaWindow ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($line.Substring(7))) | ConvertFrom-Json) } catch { $out = 'null' }
   } elseif ($line -eq 'tabs') {
     try { $out = Get-LylaTabs } catch { $out = 'null' }
   } elseif ($line.StartsWith('select ')) {
@@ -162,6 +206,15 @@ export class WindowsWindowInspector implements WindowInspector {
   async selectBrowserTab(tab: BrowserTab): Promise<TabSwitch | null> {
     const request = Buffer.from(JSON.stringify({ window: tab.window, title: tab.title }), 'utf8').toString('base64');
     return parseTabSwitch(await this.enqueue(`select ${request}`));
+  }
+
+  async listWindows(): Promise<AppWindow[] | null> {
+    return parseAppWindows(await this.enqueue('windows'));
+  }
+
+  async setWindow(window: number, action: WindowAction): Promise<WindowActionResult | null> {
+    const request = Buffer.from(JSON.stringify({ window, action }), 'utf8').toString('base64');
+    return parseWindowAction(await this.enqueue(`window ${request}`));
   }
 
   private enqueue(command: string): Promise<string | null> {
@@ -310,6 +363,36 @@ export function parseTabSwitch(raw: string | null): TabSwitch | null {
     const parsed = JSON.parse(raw) as { ok?: boolean; error?: string; previous?: string | null; front?: boolean };
     if (parsed.ok === true) return { ok: true, previous: parsed.previous ?? null, front: parsed.front === true };
     return { ok: false, error: String(parsed.error ?? 'The tab could not be switched.') };
+  } catch {
+    return null;
+  }
+}
+
+export function parseAppWindows(raw: string | null): AppWindow[] | null {
+  if (!raw || raw === 'null') return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return null;
+    return parsed
+      .filter((e): e is Record<string, unknown> => Boolean(e) && typeof e === 'object')
+      .map((e) => ({
+        window: Number(e.window) || 0,
+        process: String(e.process ?? ''),
+        processId: Number(e.processId) || 0,
+        title: String(e.title ?? '').trim(),
+        minimized: e.minimized === true,
+      }))
+      .filter((w) => w.window && w.title);
+  } catch {
+    return null;
+  }
+}
+
+export function parseWindowAction(raw: string | null): WindowActionResult | null {
+  if (!raw || raw === 'null') return null;
+  try {
+    const parsed = JSON.parse(raw) as { ok?: boolean; error?: string };
+    return parsed.ok === true ? { ok: true } : { ok: false, error: String(parsed.error ?? 'The window could not be changed.') };
   } catch {
     return null;
   }
