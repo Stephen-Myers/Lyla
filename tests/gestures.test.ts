@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { gestureFromText, isAvatarCue } from '../shared/avatar';
-import { applyArms, ARM_DOWN_RAD, basePose, GESTURE_MS, withGesture } from '../src/ui/gestures';
+import { applyArms, ARM_DOWN_RAD, basePose, bodyMode, GESTURE_MS, thinkingSince, withGesture } from '../src/ui/gestures';
 
 describe('choosing a gesture from what she says', () => {
   it('waves hello and goodbye', () => {
@@ -57,12 +57,43 @@ describe('poses', () => {
     const set: Record<string, number[]> = {};
     const bone = (name: string) => ({ rotation: { set: (x: number, y: number, z: number) => void (set[name] = [x, y, z]) } });
     const rest = basePose('idle', 0, 0);
-    applyArms(bone, { ...rest, right: { raise: 0, forward: 0.3, bend: 1, sway: 0, shrug: 0 } }, { left: -1, right: 1 }, 1);
+    applyArms(bone, { ...rest, right: { raise: 0, forward: 0.3, bend: 1, sway: 0, shrug: 0, twist: 0 } }, { left: -1, right: 1 }, 1);
     expect(set.rightUpperArm).toEqual([-0.3, 0, ARM_DOWN_RAD]);
     expect(set.rightLowerArm).toEqual([0, 1, -0]);
-    applyArms(bone, { ...rest, right: { raise: 0, forward: 0.3, bend: 1, sway: 0, shrug: 0 } }, { left: 1, right: -1 }, -1);
+    applyArms(bone, { ...rest, right: { raise: 0, forward: 0.3, bend: 1, sway: 0, shrug: 0, twist: 0 } }, { left: 1, right: -1 }, -1);
     // A VRM 0 model faces the other way: every axis flips, and the forearm still bends toward the viewer.
     expect(set.rightUpperArm).toEqual([0.3, 0, -ARM_DOWN_RAD]);
     expect(set.rightLowerArm).toEqual([0, 1, 0]);
+  });
+});
+
+describe('the thinking pose', () => {
+  it('waits 5 seconds, holds through tool work, and ends when she speaks', () => {
+    let since: number | null = null;
+    const at = (state: Parameters<typeof thinkingSince>[1], now: number) => {
+      since = thinkingSince(since, state, now);
+      return bodyMode(state, since, now);
+    };
+    expect(at('listening', 0)).toBe('idle');
+    expect(at('thinking', 1000)).toBe('idle');
+    expect(at('working', 4000)).toBe('idle');
+    expect(at('thinking', 5999)).toBe('idle');
+    expect(at('thinking', 6000)).toBe('thinking');
+    expect(at('working', 9000)).toBe('thinking');
+    expect(at('speaking', 9500)).toBe('speaking');
+    // A new question starts the wait again.
+    expect(at('thinking', 12000)).toBe('idle');
+  });
+});
+
+describe('the wave', () => {
+  it('turns her palm toward the viewer at the wrist, and lets it go after', () => {
+    const rest = basePose('idle', 0, 0);
+    expect(withGesture(rest, 'wave', 0.5).right.twist).toBeCloseTo(1.4);
+    expect(withGesture(rest, 'wave', 1).right.twist).toBeCloseTo(0);
+    const set: Record<string, number[]> = {};
+    const bone = (name: string) => ({ rotation: { set: (x: number, y: number, z: number) => void (set[name] = [x, y, z]) } });
+    applyArms(bone, withGesture(rest, 'wave', 0.5), { left: -1, right: 1 }, 1);
+    expect(set.rightHand![0]).toBeCloseTo(-1.4);
   });
 });

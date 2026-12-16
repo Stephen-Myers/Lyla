@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils, type VRM, type VRMHumanBoneName } from '@pixiv/three-vrm';
 import type { AssistantState } from '@shared/types';
 import { frameIntervalMs, levelAt, stateMood, type AvatarCue, type AvatarFraming, type Gesture, type Mood } from '@shared/avatar';
-import { applyArms, ARM_DOWN_RAD, basePose, GESTURE_MS, mixPose, withGesture } from '../gestures';
+import { applyArms, ARM_DOWN_RAD, basePose, bodyMode, GESTURE_MS, mixPose, thinkingSince, withGesture } from '../gestures';
 
 const MOODS: Mood[] = ['happy', 'sad', 'angry', 'surprised', 'relaxed'];
 const BLINK_MS = 180;
@@ -161,6 +161,7 @@ export default function VrmAvatar({
 
     const moodWeight: Record<Mood, number> = { happy: 0, sad: 0, angry: 0, surprised: 0, relaxed: 0 };
     let body = basePose('idle', 0, 0);
+    let pondering: number | null = null;
     let lastState = stateRef.current;
     let mouth = 0;
     let headYaw = 0;
@@ -208,7 +209,8 @@ export default function VrmAvatar({
       headYaw += (Math.sin(t * 0.5) * 0.05 + (thinking ? 0.15 : 0) - headYaw) * ease(4);
       headRoll += (Math.sin(t * 0.37) * 0.03 + (s === 'listening' ? 0.08 : 0) - headRoll) * ease(4);
       // The resting pose eases between idle, talking and thinking; a gesture blends in over it.
-      body = mixPose(body, basePose(s, mouth, t), ease(6));
+      pondering = thinkingSince(pondering, s, now);
+      body = mixPose(body, basePose(bodyMode(s, pondering, now), mouth, t), ease(6));
       let pose = body;
       if (gesture) {
         const p = (now - gesture.start) / GESTURE_MS[gesture.name];
