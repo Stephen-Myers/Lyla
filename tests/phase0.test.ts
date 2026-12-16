@@ -315,10 +315,17 @@ describe('launching apps and URLs', () => {
       },
     };
     const registry = new ToolRegistry();
-    registerBuiltinTools(registry, new MemoryStore(path.join(tempDir(), 'mem.json')), launcher);
+    const fetched: string[] = [];
+    const fetcher = async (url: string) => {
+      fetched.push(url);
+      return new Response('<a class="result__a" href="https://example.com/tea">Tea &amp; cake</a><a class="result__snippet">Scones.</a>', {
+        headers: { 'content-type': 'text/html' },
+      });
+    };
+    registerBuiltinTools(registry, new MemoryStore(path.join(tempDir(), 'mem.json')), launcher, fetcher);
     const ctx: ToolContext = { confirm: async () => true };
     const run = (name: string, input: unknown) => registry.get(name)!.execute(input, ctx);
-    return { calls, run };
+    return { calls, fetched, run };
   }
 
   it('refuses names that cmd.exe would treat as commands', async () => {
@@ -349,10 +356,14 @@ describe('launching apps and URLs', () => {
     expect(calls).toEqual([]);
   });
 
-  it('opens web searches without a shell', async () => {
-    const { calls, run } = tools();
-    expect((await run('web_search', { query: 'tea & cake' })).ok).toBe(true);
-    expect(calls).toEqual([['url', 'https://duckduckgo.com/?q=tea%20%26%20cake']]);
+  it('searches in the background without opening the browser', async () => {
+    const { calls, fetched, run } = tools();
+    const result = await run('web_search', { query: 'tea & cake' });
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain('Tea & cake');
+    expect(result.output).toContain('https://example.com/tea');
+    expect(fetched).toEqual(['https://html.duckduckgo.com/html/?q=tea%20%26%20cake']);
+    expect(calls).toEqual([]);
   });
 });
 

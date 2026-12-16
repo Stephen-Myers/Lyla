@@ -1400,6 +1400,7 @@ function humanizeTool(name: string): string {
     get_system_status: 'Checking system status',
     open_application: 'Opening application',
     web_search: 'Searching the web',
+    read_web_page: 'Reading a web page',
     memory_remember: 'Storing memory',
     memory_recall: 'Recalling memory',
     memory_forget: 'Forgetting memory',

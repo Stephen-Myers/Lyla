@@ -2,6 +2,7 @@ import { z } from 'zod';
 import si from 'systeminformation';
 import type { ToolDefinition, ToolRegistry } from './types';
 import { appNameProblem, parseWebUrl, windowsLauncher, type Launcher } from './launch';
+import { readWebPage, searchWeb, type Fetcher } from './web';
 import type { MemoryStore } from '../core/memory';
 import type { SystemTelemetry } from '../shared/types';
 
@@ -28,10 +29,12 @@ export function registerBuiltinTools(
   registry: ToolRegistry,
   memory: MemoryStore,
   launcher: Launcher = windowsLauncher,
+  fetcher: Fetcher = fetch,
 ): void {
   registry.register(systemStatusTool());
   registry.register(openApplicationTool(launcher));
-  registry.register(webSearchTool(launcher));
+  registry.register(webSearchTool(fetcher));
+  registry.register(readWebPageTool(fetcher));
   registry.register(memoryRememberTool(memory));
   registry.register(memoryRecallTool(memory));
   registry.register(memoryForgetTool(memory));
@@ -104,11 +107,14 @@ function openApplicationTool(launcher: Launcher): ToolDefinition<{ application: 
   };
 }
 
-function webSearchTool(launcher: Launcher): ToolDefinition<{ query: string }> {
+const NO_GUESSING = "Tell the user plainly; don't guess or answer from the screen.";
+
+// Fetched in the background: the user's browser, tabs, game or show are never touched or brought forward.
+function webSearchTool(fetcher: Fetcher): ToolDefinition<{ query: string }> {
   return {
     name: 'web_search',
     description:
-      'Open a web search for the query in the default browser. Use for research requests when a browsing API is not configured.',
+      "Search the web and get back the top results (title, address, snippet). Runs in the background without opening the user's browser, so it is safe while they game or watch something. Use read_web_page on a result for details. Never use screen capture to read search results.",
     permission: 'web',
     inputSchema: z.object({
       query: z.string().describe('Search query'),
@@ -116,19 +122,51 @@ function webSearchTool(launcher: Launcher): ToolDefinition<{ query: string }> {
     async execute({ query }) {
       const q = query.trim();
       if (!q) return { ok: false, output: '', error: 'Empty search query.' };
-      const url = `https://duckduckgo.com/?q=${encodeURIComponent(q)}`;
       try {
-        await launcher.openUrl(url);
+        const results = (await searchWeb(q, fetcher)).slice(0, 6);
+        if (!results.length) {
+          return { ok: false, output: '', error: `The search for "${q}" came back with no readable results. ${NO_GUESSING}` };
+        }
+        const lines = results.map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}${r.snippet ? `\n   ${r.snippet}` : ''}`);
         return {
           ok: true,
-          output: `Opened web search for "${q}". Review the results in the browser; I do not yet have a full page-fetch research pipeline wired in.`,
-          data: { url, query: q },
+          output: `Search results for "${q}" (snippets only; say where a fact came from):\n${lines.join('\n')}`,
+          data: { query: q, results },
         };
       } catch (error) {
         return {
           ok: false,
           output: '',
-          error: `Web search failed: ${error instanceof Error ? error.message : String(error)}`,
+          error: `Couldn't get search results for "${q}": ${error instanceof Error ? error.message : String(error)}. ${NO_GUESSING} Offer to open the search in their browser (open_application) only if they want it.`,
+        };
+      }
+    },
+  };
+}
+
+function readWebPageTool(fetcher: Fetcher): ToolDefinition<{ url: string }> {
+  return {
+    name: 'read_web_page',
+    description:
+      "Read the text of a web page by its http(s) address, usually a web_search result, in the background without opening the user's browser.",
+    permission: 'web',
+    inputSchema: z.object({
+      url: z.string().describe('The page address, e.g. from a web_search result'),
+    }),
+    async execute({ url }) {
+      try {
+        const page = await readWebPage(url, fetcher);
+        if (!page.text) return { ok: false, output: '', error: `${page.url} had no readable text. ${NO_GUESSING}` };
+        return {
+          ok: true,
+          output: `${page.title || page.url}\n${page.url}\n\n${page.text}${page.truncated ? '\n[…page cut off here]' : ''}`,
+          data: { title: page.title, url: page.url, truncated: page.truncated },
+        };
+      } catch (error) {
+        return {
+          ok: false,
+          output: '',
+          error: `Couldn't read ${url}: ${error instanceof Error ? error.message : String(error)}. ${NO_GUESSING}`,
         };
       }
     },

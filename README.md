@@ -98,14 +98,14 @@ LYLA works on its own. Optional add-ons are separate downloads on the [releases 
 | `Hey LYLA` | Responds immediately |
 | `What's my system status?` | Reads CPU, memory, and battery |
 | `Open Chrome` | Launches Chrome |
-| `Search for the best Japanese learning resources` | Opens a DuckDuckGo search |
+| `Search for the best Japanese learning resources` | Searches DuckDuckGo in the background and answers from the results |
 | `Remember that I want to learn Japanese` | Stores a memory after you confirm |
 | `What do I want to learn?` | Recalls that memory |
 | `What screens do I have?` | Lists connected displays |
 | `Look at my screen and explain what I'm working on` | Captures and describes the display |
 | `Actually stop` / Stop button | Aborts the active reply |
 
-Web search opens the browser. It does not fetch or summarize the result pages yet.
+Web search and page reading run in the background: LYLA fetches DuckDuckGo's results and the pages she picks herself, so your browser, game or show keeps focus and nothing in it changes. She identifies herself as `LYLA/0.1`, needs no keys, extension or browser setup, and won't read addresses on your own PC or home network. Some sites refuse background readers (Fandom wikis, for one); she then says she couldn't read the page and tries another result rather than guessing. Ask her to open a page if you want it in your browser.
 
 ## Layout
 
