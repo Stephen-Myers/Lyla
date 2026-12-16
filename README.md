@@ -107,6 +107,8 @@ LYLA works on its own. Optional add-ons are separate downloads on the [releases 
 
 Web search and page reading run in the background: LYLA fetches DuckDuckGo's results and the pages she picks herself, so your browser, game or show keeps focus and nothing in it changes. She identifies herself as `LYLA/0.1`, needs no keys, extension or browser setup, and won't read addresses on your own PC or home network. Some sites refuse background readers (Fandom wikis, for one); she then says she couldn't read the page and tries another result rather than guessing. Ask her to open a page if you want it in your browser.
 
+She can also work your browser (Firefox, Chrome, Edge and others) through Windows UI Automation, the accessibility layer screen readers use: switch, open and close tabs, and on the page you're looking at, read its buttons, links and fields, click, type, and scroll. Typing and scrolling use real keystrokes, so she brings the browser forward first and stops if another app takes focus. She asks first (a banner in the main window) before clicks like Buy, Send, Post or Delete and before pressing Enter outside a search box, and never types into password fields.
+
 ## Layout
 
 ```

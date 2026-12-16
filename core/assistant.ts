@@ -37,6 +37,7 @@ import { collectTelemetry, registerBuiltinTools } from '../tools/builtin';
 import { registerVisionTools } from '../tools/vision';
 import { registerBrowserTabTool } from '../tools/browserTabs';
 import { registerAppWindowTool } from '../tools/appWindows';
+import { registerBrowserPageTool } from '../tools/browserPage';
 import type { WindowInspector } from '../vision/window/inspector';
 import { logger } from './logging';
 import { PrivacyManager } from '../vision/privacy';
@@ -207,6 +208,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     if (options.windowInspector) {
       registerBrowserTabTool(this.tools, options.windowInspector);
       registerAppWindowTool(this.tools, options.windowInspector);
+      registerBrowserPageTool(this.tools, options.windowInspector);
     }
     this.screens.setVision(this.meteredVision(createVisionProvider(config.llm, config.vision)));
     this.screens.on('VisualContextUpdated', () => this.emitSnapshot());
@@ -1412,6 +1414,9 @@ function humanizeTool(name: string): string {
     read_web_page: 'Reading a web page',
     switch_browser_tab: 'Switching browser tab',
     manage_window: 'Managing a window',
+    open_browser_tab: 'Opening a browser tab',
+    close_browser_tab: 'Closing a browser tab',
+    browser_page: 'Using the browser page',
     memory_remember: 'Storing memory',
     memory_recall: 'Recalling memory',
     memory_forget: 'Forgetting memory',

@@ -1,7 +1,12 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type {
   AppWindow,
+  BrowserPage,
   BrowserTab,
+  PageAction,
   ForegroundWindow,
   MicEntry,
   TabSwitch,
@@ -33,6 +38,17 @@ public static class LylaFg {
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
   public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+}
+// Real keystrokes: browsers ignore text set through UI Automation. Unicode input types any character as-is.
+public static class LylaKeys {
+  [StructLayout(LayoutKind.Sequential)] struct KI { public ushort vk; public ushort scan; public uint flags; public uint time; public IntPtr extra; }
+  [StructLayout(LayoutKind.Explicit, Size = 40)] struct INPUT { [FieldOffset(0)] public uint type; [FieldOffset(8)] public KI ki; }
+  [DllImport("user32.dll")] static extern uint SendInput(uint n, INPUT[] inputs, int size);
+  static INPUT Make(ushort vk, ushort scan, uint flags) { var i = new INPUT(); i.type = 1; i.ki.vk = vk; i.ki.scan = scan; i.ki.flags = flags; return i; }
+  static void Send(params INPUT[] inputs) { SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT))); }
+  public static void Text(string s) { foreach (char c in s) Send(Make(0, c, 4), Make(0, c, 6)); }
+  public static void Key(ushort vk) { Send(Make(vk, 0, 0), Make(vk, 0, 2)); }
+  public static void Ctrl(ushort vk) { Send(Make(0x11, 0, 0), Make(vk, 0, 0), Make(vk, 0, 2), Make(0x11, 0, 2)); }
 }
 "@
 function Get-LylaForeground {
@@ -122,14 +138,109 @@ function Select-LylaTab($req) {
     $tab = $tabs | Where-Object { $_.Current.Name -eq $req.title } | Select-Object -First 1
     if (-not $tab) { return '{"ok":false,"error":"That tab is no longer open."}' }
     $tab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
-    $h = [IntPtr]$bw.win.Current.NativeWindowHandle
-    if ([LylaFg]::IsIconic($h)) { [void][LylaFg]::ShowWindow($h, 9) }
-    try { $bw.win.SetFocus() } catch {}
-    if ([LylaFg]::GetForegroundWindow() -ne $h) { [void][LylaFg]::SetForegroundWindow($h) }
     $previous = if ($prev) { $prev.Current.Name } else { $null }
-    return (@{ ok = $true; previous = $previous; front = ([LylaFg]::GetForegroundWindow() -eq $h) } | ConvertTo-Json -Compress)
+    return (@{ ok = $true; previous = $previous; front = (Show-LylaWindow $bw.win) } | ConvertTo-Json -Compress)
   }
   return '{"ok":false,"error":"That browser window is closed."}'
+}
+# Brings a window forward; true when Windows let it.
+function Show-LylaWindow($w) {
+  $h = [IntPtr]$w.Current.NativeWindowHandle
+  if ([LylaFg]::IsIconic($h)) { [void][LylaFg]::ShowWindow($h, 9) }
+  try { $w.SetFocus() } catch {}
+  if ([LylaFg]::GetForegroundWindow() -ne $h) { [void][LylaFg]::SetForegroundWindow($h) }
+  return ([LylaFg]::GetForegroundWindow() -eq $h)
+}
+function Close-LylaTab($req) {
+  foreach ($bw in Get-LylaBrowserWindows) {
+    if ([int64]$bw.win.Current.NativeWindowHandle -ne [int64]$req.window) { continue }
+    $tab = Get-LylaTabsIn $bw.win | Where-Object { $_.Current.Name -eq $req.title } | Select-Object -First 1
+    if (-not $tab) { return '{"ok":false,"error":"That tab is no longer open."}' }
+    $btn = $tab.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and $_.Current.Name -like '*close*' } | Select-Object -First 1
+    if (-not $btn) { return '{"ok":false,"error":"That tab has no close button I can press."}' }
+    $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    return '{"ok":true}'
+  }
+  return '{"ok":false,"error":"That browser window is closed."}'
+}
+# The page showing in the frontmost browser window. Every tab's page is in the tree; only the showing one is on screen.
+function Get-LylaPage {
+  $bw = Get-LylaBrowserWindows | Select-Object -First 1
+  if (-not $bw) { return $null }
+  $A = [System.Windows.Automation.AutomationElement]
+  $docCond = New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Document)
+  $doc = $bw.win.FindAll([System.Windows.Automation.TreeScope]::Descendants, $docCond) | Where-Object { -not $_.Current.IsOffscreen } | Select-Object -First 1
+  if (-not $doc) { return $null }
+  return [pscustomobject]@{ win = $bw.win; browser = $bw.browser; doc = $doc }
+}
+$LylaRoles = @{ Hyperlink = 'link'; Button = 'button'; Edit = 'field'; ComboBox = 'combo box'; CheckBox = 'checkbox'; RadioButton = 'radio button'; MenuItem = 'menu item'; TabItem = 'tab' }
+# Controls in page order, read in one round trip; an index means the same control while the page doesn't change.
+function Get-LylaControls($doc) {
+  $A = [System.Windows.Automation.AutomationElement]
+  $conds = $LylaRoles.Keys | ForEach-Object { New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::$_) }
+  $cache = New-Object System.Windows.Automation.CacheRequest
+  foreach ($prop in @($A::NameProperty, $A::ControlTypeProperty, $A::IsOffscreenProperty, $A::IsPasswordProperty)) { $cache.Add($prop) }
+  $cache.Push()
+  try { return @($doc.FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.OrCondition($conds)))) } finally { $cache.Pop() }
+}
+function Read-LylaPage {
+  $page = Get-LylaPage
+  if (-not $page) { return '{"ok":false,"error":"No browser page is showing."}' }
+  $items = @()
+  $i = 0
+  foreach ($e in Get-LylaControls $page.doc) {
+    $c = $e.Cached
+    $name = $c.Name
+    if ($name.Length -gt 100) { $name = $name.Substring(0, 100) }
+    $items += @{ i = $i; role = $LylaRoles[$c.ControlType.ProgrammaticName.Replace('ControlType.', '')]; name = $name; offscreen = $c.IsOffscreen; password = $c.IsPassword }
+    $i++
+  }
+  return (ConvertTo-Json -Compress -Depth 4 -InputObject @{ ok = $true; window = [int64]$page.win.Current.NativeWindowHandle; browser = $page.browser; title = $page.doc.Current.Name; elements = @($items) })
+}
+function Invoke-LylaPage($req) {
+  $page = Get-LylaPage
+  if (-not $page -or [int64]$page.win.Current.NativeWindowHandle -ne [int64]$req.window) { return '{"ok":false,"error":"The browser page changed; read it again."}' }
+  $h = [IntPtr]$page.win.Current.NativeWindowHandle
+  $keys = @{ down = 0x22; up = 0x21; top = 0x24; bottom = 0x23 }
+  if ($req.action -eq 'scroll') {
+    if (-not (Show-LylaWindow $page.win)) { return '{"ok":false,"error":"Windows kept the browser behind another app, so I could not scroll it."}' }
+    try { $page.doc.SetFocus() } catch {}
+    # Keys go to whatever has focus, so check it's still the browser.
+    if ([LylaFg]::GetForegroundWindow() -ne $h) { return '{"ok":false,"error":"Another app took focus."}' }
+    [LylaKeys]::Key($keys[[string]$req.direction])
+    return '{"ok":true}'
+  }
+  $all = Get-LylaControls $page.doc
+  $el = if ([int]$req.index -lt $all.Count) { $all[[int]$req.index] } else { $null }
+  if (-not $el -or $el.Cached.Name.Substring(0, [Math]::Min(100, $el.Cached.Name.Length)) -ne $req.name) { return '{"ok":false,"error":"The page changed; read it again."}' }
+  switch ($req.action) {
+    'scrollto' { $el.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView() }
+    'click' {
+      $pattern = $null
+      if ($el.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) { $pattern.Invoke() }
+      elseif ($el.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) { $pattern.Toggle() }
+      elseif ($el.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) { $pattern.Select() }
+      elseif ($el.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pattern)) {
+        if ($pattern.Current.ExpandCollapseState -eq 'Expanded') { $pattern.Collapse() } else { $pattern.Expand() }
+      } else { return '{"ok":false,"error":"That control can not be clicked from here."}' }
+    }
+    'type' {
+      if ($el.Cached.IsPassword) { return '{"ok":false,"error":"I never type into password fields."}' }
+      if (-not (Show-LylaWindow $page.win)) { return '{"ok":false,"error":"Windows kept the browser behind another app, so I did not type."}' }
+      $el.SetFocus()
+      Start-Sleep -Milliseconds 150
+      # Some sites swap the field for a new one on focus (Wikipedia's search), so any text box with focus will do.
+      $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
+      $textBox = $focused -and ($focused.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -or $focused.Current.ControlType -eq [System.Windows.Automation.ControlType]::ComboBox)
+      if ([LylaFg]::GetForegroundWindow() -ne $h -or -not ($el.Current.HasKeyboardFocus -or $textBox)) { return '{"ok":false,"error":"The field did not take focus, so I did not type."}' }
+      if ($focused.Current.IsPassword) { return '{"ok":false,"error":"I never type into password fields."}' }
+      [LylaKeys]::Ctrl(0x41)
+      [LylaKeys]::Text([string]$req.text)
+      if ($req.submit) { [LylaKeys]::Key(0x0D) }
+    }
+    default { return '{"ok":false,"error":"Unknown page action."}' }
+  }
+  return '{"ok":true}'
 }
 # The taskbar and desktop are windows too; they're never offered.
 $LylaShellClasses = @('Shell_TrayWnd', 'Shell_SecondaryTrayWnd', 'Progman', 'WorkerW')
@@ -168,6 +279,12 @@ while ($true) {
     try { $out = Get-LylaWindows } catch { $out = 'null' }
   } elseif ($line.StartsWith('window ')) {
     try { $out = Set-LylaWindow ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($line.Substring(7))) | ConvertFrom-Json) } catch { $out = 'null' }
+  } elseif ($line -eq 'page') {
+    try { $out = Read-LylaPage } catch { $out = 'null' }
+  } elseif ($line.StartsWith('pageact ')) {
+    try { $out = Invoke-LylaPage ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($line.Substring(8))) | ConvertFrom-Json) } catch { $out = 'null' }
+  } elseif ($line.StartsWith('closetab ')) {
+    try { $out = Close-LylaTab ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($line.Substring(9))) | ConvertFrom-Json) } catch { $out = 'null' }
   } elseif ($line -eq 'tabs') {
     try { $out = Get-LylaTabs } catch { $out = 'null' }
   } elseif ($line.StartsWith('select ')) {
@@ -217,6 +334,18 @@ export class WindowsWindowInspector implements WindowInspector {
     return parseWindowAction(await this.enqueue(`window ${request}`));
   }
 
+  async closeBrowserTab(tab: BrowserTab): Promise<WindowActionResult | null> {
+    return parseWindowAction(await this.enqueue(`closetab ${encode({ window: tab.window, title: tab.title })}`));
+  }
+
+  async readPage(): Promise<BrowserPage | { error: string } | null> {
+    return parseBrowserPage(await this.enqueue('page'));
+  }
+
+  async actOnPage(action: PageAction): Promise<WindowActionResult | null> {
+    return parseWindowAction(await this.enqueue(`pageact ${encode(action)}`));
+  }
+
   private enqueue(command: string): Promise<string | null> {
     // One request at a time: answers come back in order on a single stream.
     const run = this.queue.then(() => this.request(command));
@@ -257,18 +386,12 @@ export class WindowsWindowInspector implements WindowInspector {
 
   private ensureChild(): ChildProcessWithoutNullStreams {
     if (this.child) return this.child;
-    const child = spawn(
-      'powershell.exe',
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-ExecutionPolicy',
-        'Bypass',
-        '-EncodedCommand',
-        Buffer.from(SERVER_SCRIPT, 'utf16le').toString('base64'),
-      ],
-      { windowsHide: true },
-    );
+    // From a file: encoded on the command line, the script is past Windows' 32,767-character limit.
+    const script = path.join(os.tmpdir(), `lyla-window-helper-${process.pid}.ps1`);
+    writeFileSync(script, SERVER_SCRIPT, 'utf8');
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], {
+      windowsHide: true,
+    });
     this.child = child;
     this.buffer = '';
     child.stdout.setEncoding('utf8');
@@ -393,6 +516,35 @@ export function parseWindowAction(raw: string | null): WindowActionResult | null
   try {
     const parsed = JSON.parse(raw) as { ok?: boolean; error?: string };
     return parsed.ok === true ? { ok: true } : { ok: false, error: String(parsed.error ?? 'The window could not be changed.') };
+  } catch {
+    return null;
+  }
+}
+
+/** Base64 JSON, so text with quotes or newlines can't break the one-line protocol. */
+const encode = (value: unknown) => Buffer.from(JSON.stringify(value), 'utf8').toString('base64');
+
+export function parseBrowserPage(raw: string | null): BrowserPage | { error: string } | null {
+  if (!raw || raw === 'null') return null;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (parsed.ok !== true) return { error: String(parsed.error ?? "Couldn't read the page.") };
+    const elements = Array.isArray(parsed.elements) ? (parsed.elements as Record<string, unknown>[]) : [];
+    return {
+      window: Number(parsed.window) || 0,
+      browser: String(parsed.browser ?? ''),
+      title: String(parsed.title ?? ''),
+      elements: elements
+        .filter((e) => Boolean(e) && typeof e === 'object')
+        .map((e) => ({
+          index: Number(e.i),
+          role: String(e.role ?? ''),
+          name: String(e.name ?? ''),
+          offscreen: e.offscreen === true,
+          password: e.password === true,
+        }))
+        .filter((e) => Number.isInteger(e.index) && e.index >= 0),
+    };
   } catch {
     return null;
   }

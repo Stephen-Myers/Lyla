@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchTabs, registerBrowserTabTool } from '../tools/browserTabs';
+import { addressToUrl, matchTabs, registerBrowserTabTool } from '../tools/browserTabs';
 import { ToolRegistry } from '../tools/types';
 import type { BrowserTab, TabSwitch, WindowInspector } from '../vision/window/inspector';
 import { parseBrowserTabs, parseTabSwitch } from '../vision/window/windows';
@@ -29,6 +29,8 @@ describe('matching tabs', () => {
 
 function setup(tabs: BrowserTab[] | null, result: TabSwitch | null = { ok: true, previous: 'Netflix', front: true }) {
   const selected: string[] = [];
+  const closed: string[] = [];
+  const opened: string[] = [];
   const inspector: WindowInspector = {
     id: 'fake',
     getForegroundWindow: async () => null,
@@ -37,11 +39,19 @@ function setup(tabs: BrowserTab[] | null, result: TabSwitch | null = { ok: true,
       selected.push(t.title);
       return result;
     },
+    closeBrowserTab: async (t) => {
+      closed.push(t.title);
+      return { ok: true as const };
+    },
   };
   const registry = new ToolRegistry();
-  registerBrowserTabTool(registry, inspector);
-  const run = (query: string) => registry.get('switch_browser_tab')!.execute({ tab: query }, { confirm: async () => true });
-  return { selected, run };
+  const launcher = { openUrl: async (url: string) => void opened.push(url), openApp: async () => {} };
+  registerBrowserTabTool(registry, inspector, launcher);
+  const ctx = { confirm: async () => true };
+  const run = (query: string) => registry.get('switch_browser_tab')!.execute({ tab: query }, ctx);
+  const close = (query: string) => registry.get('close_browser_tab')!.execute({ tab: query }, ctx);
+  const open = (address: string) => registry.get('open_browser_tab')!.execute({ address }, ctx);
+  return { selected, closed, opened, run, close, open };
 }
 
 describe('switch_browser_tab', () => {
@@ -86,5 +96,28 @@ describe('helper answers', () => {
     expect(parseTabSwitch('{"ok":true,"previous":"Netflix","front":true}')).toEqual({ ok: true, previous: 'Netflix', front: true });
     expect(parseTabSwitch('{"ok":false,"error":"gone"}')).toEqual({ ok: false, error: 'gone' });
     expect(parseTabSwitch('nonsense')).toBeNull();
+  });
+});
+
+describe('opening and closing tabs', () => {
+  it('turns addresses and words into a page to open', () => {
+    expect(addressToUrl('github.com')).toBe('https://github.com/');
+    expect(addressToUrl('https://netflix.com/browse')).toBe('https://netflix.com/browse');
+    expect(addressToUrl('excalibur prime build')).toBe('https://duckduckgo.com/?q=excalibur%20prime%20build');
+    expect(addressToUrl('javascript:alert(1)')).toBe('https://duckduckgo.com/?q=javascript%3Aalert(1)');
+    expect(addressToUrl('  ')).toBeNull();
+  });
+
+  it('opens a new tab in the browser', async () => {
+    const { opened, open } = setup(TABS);
+    expect((await open('github.com')).ok).toBe(true);
+    expect(opened).toEqual(['https://github.com/']);
+  });
+
+  it('closes the one matching tab, and lists tabs when it is unclear', async () => {
+    const { closed, close } = setup(TABS);
+    expect((await close('venato')).output).toBe('Closed the "Warframe - Venato Prime Build" tab in firefox.');
+    expect((await close('warframe')).ok).toBe(false);
+    expect(closed).toEqual(['Warframe - Venato Prime Build']);
   });
 });
