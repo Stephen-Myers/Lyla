@@ -13,7 +13,7 @@ export function ChatPanel({
   messages: ChatMessage[];
   showToolSteps?: boolean;
   onSend: (text: string) => void;
-  inputRef: RefObject<HTMLInputElement | null>;
+  inputRef: RefObject<HTMLTextAreaElement | null>;
   disabled?: boolean;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
@@ -72,12 +72,20 @@ export function ChatPanel({
           localRef.current = '';
         }}
       >
-        <input
+        <textarea
           ref={inputRef}
+          rows={1}
           placeholder="Talk to LYLA…"
           disabled={disabled}
           onChange={(e) => {
             localRef.current = e.target.value;
+          }}
+          onKeyDown={(e) => {
+            // Enter sends, Shift+Enter starts a new line.
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }
           }}
           autoFocus
         />

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils, type VRM, type VRMHumanBoneName } from '@pixiv/three-vrm';
 import type { AssistantState } from '@shared/types';
-import { frameIntervalMs, levelAt, stateMood, type AvatarCue, type Mood } from '@shared/avatar';
+import { frameIntervalMs, levelAt, stateMood, type AvatarCue, type AvatarFraming, type Mood } from '@shared/avatar';
 
 const MOODS: Mood[] = ['happy', 'sad', 'angry', 'surprised', 'relaxed'];
 const BLINK_MS = 180;
@@ -13,13 +13,13 @@ const ARM_DOWN_RAD = 1.2;
 /** LYLA as a VRM character: head and shoulders, blinking, breathing, talking with her voice. */
 export default function VrmAvatar({
   state,
-  offsetY,
+  framing,
   width,
   height,
   onError,
 }: {
   state: AssistantState;
-  offsetY: number;
+  framing: AvatarFraming;
   width: number;
   height: number;
   onError: (message: string) => void;
@@ -27,9 +27,9 @@ export default function VrmAvatar({
   const hostRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
-  // Read every frame, so moving the Settings slider reframes her without reloading the model.
-  const offsetRef = useRef(offsetY);
-  offsetRef.current = offsetY;
+  // Read every frame, so moving the Settings sliders reframes her without reloading the model.
+  const framingRef = useRef(framing);
+  framingRef.current = framing;
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
 
@@ -136,11 +136,13 @@ export default function VrmAvatar({
       if (vrm!.lookAt) vrm!.lookAt.target = gaze;
     }
 
-    /** Moving the camera down makes her sit higher in the frame. */
+    /** Moving the camera down (or left) makes her sit higher (or further right) in the frame. */
     function placeCamera(): void {
-      const y = headRest.y - offsetRef.current / 100;
-      camera.position.set(headRest.x, y, headRest.z + 1.8);
-      camera.lookAt(headRest.x, y - 0.12, headRest.z);
+      const { offsetX, offsetY, zoom } = framingRef.current;
+      const x = headRest.x - offsetX / 100;
+      const y = headRest.y - offsetY / 100;
+      camera.position.set(x, y, headRest.z + (1.8 * 100) / zoom);
+      camera.lookAt(x, y - 0.12, headRest.z);
     }
 
     const moodWeight: Record<Mood, number> = { happy: 0, sad: 0, angry: 0, surprised: 0, relaxed: 0 };

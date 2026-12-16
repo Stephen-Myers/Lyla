@@ -32,7 +32,7 @@ import { preprocessWithElectron } from '../../vision/preprocess/electron';
 import { PrivacyManager } from '../../vision/privacy';
 import { ScreenManager } from '../../vision/ScreenManager';
 import { createWindowInspector } from '../../vision/window/create';
-import { isAvatarCue, type AvatarInfo } from '../../shared/avatar';
+import { avatarFraming, isAvatarCue, type AvatarInfo } from '../../shared/avatar';
 import { avatarModelPath, avatarStamp, installAvatarFile, readAvatarModel } from './avatarFile';
 import { startCompanion, type Companion } from './companion';
 import { startUpdater } from './updater';
@@ -183,7 +183,9 @@ function avatarInfo(): AvatarInfo {
   return {
     mode: config.companion.avatar,
     modelStamp: avatarStamp(avatarModelPath(app.getPath('userData'))),
+    offsetX: config.companion.avatarOffsetX,
     offsetY: config.companion.avatarOffsetY,
+    zoom: config.companion.avatarZoom,
   };
 }
 
@@ -493,6 +495,19 @@ function registerIpc(): void {
     } catch (error) {
       return { ok: false, message: `Couldn't copy the model: ${error instanceof Error ? error.message : String(error)}` };
     }
+  });
+  let framingSave: NodeJS.Timeout | undefined;
+  ipcMain.on(IPC.SET_AVATAR_FRAMING, (_event, value: unknown) => {
+    const framing = avatarFraming(value);
+    if (!framing) return;
+    broadcast(IPC.AVATAR_CHANGED, { ...avatarInfo(), ...framing });
+    clearTimeout(framingSave);
+    // Saved once the slider rests: saving rebuilds the assistant's providers.
+    framingSave = setTimeout(() => {
+      applyConfig({
+        companion: { avatarOffsetX: framing.offsetX, avatarOffsetY: framing.offsetY, avatarZoom: framing.zoom },
+      } as Partial<LylaConfig>);
+    }, 500);
   });
   ipcMain.on(IPC.AVATAR_CUE, (_event, cue: unknown) => {
     if (isAvatarCue(cue)) broadcast(IPC.AVATAR_CUE, cue);

@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  avatarFraming,
   frameIntervalMs,
   isAvatarCue,
   isVrmFile,
@@ -117,5 +118,18 @@ describe('installAvatarFile', () => {
   it('reads nothing when there is no model', () => {
     expect(readAvatarModel(dest)).toBeNull();
     expect(avatarStamp(dest)).toBeNull();
+  });
+});
+
+describe('avatarFraming', () => {
+  it('keeps a framing inside the slider ranges', () => {
+    expect(avatarFraming({ offsetX: 10, offsetY: -20, zoom: 80 })).toEqual({ offsetX: 10, offsetY: -20, zoom: 80 });
+    expect(avatarFraming({ offsetX: 999, offsetY: -999, zoom: 1 })).toEqual({ offsetX: 50, offsetY: -100, zoom: 30 });
+  });
+
+  it('rejects anything that is not a framing', () => {
+    expect(avatarFraming(null)).toBeNull();
+    expect(avatarFraming({ offsetX: 0, offsetY: 0 })).toBeNull();
+    expect(avatarFraming({ offsetX: 0, offsetY: NaN, zoom: 100 })).toBeNull();
   });
 });

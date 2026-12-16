@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useAvatarInfo } from '../hooks/useAvatarInfo';
 import { companionToSave } from '../settingsSave';
+import { FRAMING_LIMITS } from '@shared/avatar';
 import type {
+  CompanionConfig,
   LlmProviderId,
   LylaConfig,
   MemoryConfig,
@@ -34,6 +36,13 @@ export function SettingsModal({
   const [allowText, setAllowText] = useState(config.companion.allowFullscreenApps.join(', '));
   const setMemory = (patch: Partial<MemoryConfig>) => setDraft({ ...draft, memory: { ...draft.memory, ...patch } });
   const setVoice = (patch: Partial<VoiceConfig>) => setDraft({ ...draft, voice: { ...draft.voice, ...patch } });
+  // Camera sliders apply at once in every window, no Save needed.
+  const setFraming = (patch: Partial<Pick<CompanionConfig, 'avatarOffsetX' | 'avatarOffsetY' | 'avatarZoom'>>) => {
+    const companion = { ...draft.companion, ...patch };
+    setDraft({ ...draft, companion });
+    window.lyla?.setAvatarFraming({ offsetX: companion.avatarOffsetX, offsetY: companion.avatarOffsetY, zoom: companion.avatarZoom });
+  };
+  const signed = (n: number) => `${n > 0 ? '+' : ''}${n}`;
   const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
   const avatarInfo = useAvatarInfo();
   const [avatarNote, setAvatarNote] = useState('');
@@ -632,18 +641,39 @@ export function SettingsModal({
 
           {draft.companion.avatar === 'vrm' && (
             <div className="field">
-              <label>Her height in the frame ({draft.companion.avatarOffsetY > 0 ? '+' : ''}{draft.companion.avatarOffsetY})</label>
+              <label>Camera: up / down ({signed(draft.companion.avatarOffsetY)})</label>
               <input
                 type="range"
-                min={-40}
-                max={40}
+                min={FRAMING_LIMITS.offsetY[0]}
+                max={FRAMING_LIMITS.offsetY[1]}
                 value={draft.companion.avatarOffsetY}
-                onChange={(e) =>
-                  setDraft({ ...draft, companion: { ...draft.companion, avatarOffsetY: Number(e.target.value) } })
-                }
+                onChange={(e) => setFraming({ avatarOffsetY: Number(e.target.value) })}
               />
+              <label>Camera: left / right ({signed(draft.companion.avatarOffsetX)})</label>
+              <input
+                type="range"
+                min={FRAMING_LIMITS.offsetX[0]}
+                max={FRAMING_LIMITS.offsetX[1]}
+                value={draft.companion.avatarOffsetX}
+                onChange={(e) => setFraming({ avatarOffsetX: Number(e.target.value) })}
+              />
+              <label>Camera: zoom ({draft.companion.avatarZoom}%)</label>
+              <input
+                type="range"
+                min={FRAMING_LIMITS.zoom[0]}
+                max={FRAMING_LIMITS.zoom[1]}
+                value={draft.companion.avatarZoom}
+                onChange={(e) => setFraming({ avatarZoom: Number(e.target.value) })}
+              />
+              <button
+                className="mode-btn"
+                type="button"
+                onClick={() => setFraming({ avatarOffsetX: 0, avatarOffsetY: 0, avatarZoom: 100 })}
+              >
+                Reset camera
+              </button>
               <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
-                Slide left if the top of her head is cut off, right if she sits too low.
+                Moves her live in both windows and saves itself. Zoom out and slide down to see her whole body.
               </span>
             </div>
           )}

@@ -17,7 +17,7 @@ import {
   type UiMode,
   type VoiceClip,
 } from '../../shared/types';
-import type { AvatarCue, AvatarInfo } from '../../shared/avatar';
+import type { AvatarCue, AvatarFraming, AvatarInfo } from '../../shared/avatar';
 
 export interface LylaBridge {
   getConfig: () => Promise<LylaConfig>;
@@ -44,6 +44,8 @@ export interface LylaBridge {
   playbackIdle: () => void;
   getAvatar: () => Promise<AvatarInfo>;
   onAvatarChanged: (cb: (info: AvatarInfo) => void) => () => void;
+  /** Moves the camera on her in every window now; saved shortly after. */
+  setAvatarFraming: (framing: AvatarFraming) => void;
   /** The chosen .vrm file's bytes, or null when there is none. */
   loadAvatarModel: () => Promise<Uint8Array | null>;
   /** Opens a file picker in the main window and copies the chosen .vrm in. */
@@ -144,6 +146,7 @@ const bridge: LylaBridge = {
     ipcRenderer.on(IPC.AVATAR_CHANGED, listener);
     return () => ipcRenderer.removeListener(IPC.AVATAR_CHANGED, listener);
   },
+  setAvatarFraming: (framing) => ipcRenderer.send(IPC.SET_AVATAR_FRAMING, framing),
   loadAvatarModel: () => ipcRenderer.invoke(IPC.LOAD_AVATAR_MODEL),
   chooseAvatar: () => ipcRenderer.invoke(IPC.CHOOSE_AVATAR),
   avatarCue: (cue) => ipcRenderer.send(IPC.AVATAR_CUE, cue),

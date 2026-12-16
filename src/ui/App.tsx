@@ -52,7 +52,7 @@ export function App() {
   const [bootError, setBootError] = useState<string | null>(null);
   const { plugins, setPlugins, snapshots: pluginSnapshots } = usePlugins();
   const pluginPanels = plugins.filter((p) => p.info.active && p.parts?.Panel);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   useVoicePlayback();
   const avatarInfo = useAvatarInfo();
   useMicrophone();

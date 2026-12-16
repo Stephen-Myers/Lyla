@@ -97,6 +97,8 @@ export const DEFAULT_CONFIG: LylaConfig = {
     localModel: 'gemma4:12b',
     avatar: 'orb',
     avatarOffsetY: 0,
+    avatarOffsetX: 0,
+    avatarZoom: 100,
   },
   usage: { inputPerMTok: null, outputPerMTok: null, sttPerMin: null, voicePer1kChars: null, dailyLimit: null },
   plugins: {},

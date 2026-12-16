@@ -244,6 +244,10 @@ export interface CompanionConfig {
   avatar: AvatarMode;
   /** Centimetres to move the 3D character up (+) or down (−) in her frame, for models whose head is cut off. */
   avatarOffsetY: number;
+  /** Centimetres to move her right (+) or left (−) in her frame. */
+  avatarOffsetX: number;
+  /** Camera zoom in percent; 100 is head and shoulders, lower shows more of her. */
+  avatarZoom: number;
 }
 
 export type FactKind = 'fact' | 'preference' | 'person' | 'goal' | 'event' | 'note';
@@ -461,6 +465,8 @@ export const IPC = {
   GET_AVATAR: 'lyla:get-avatar',
   LOAD_AVATAR_MODEL: 'lyla:load-avatar-model',
   CHOOSE_AVATAR: 'lyla:choose-avatar',
+  /** Settings → main: camera framing from the sliders; shown at once, saved when they rest. */
+  SET_AVATAR_FRAMING: 'lyla:set-avatar-framing',
   /** Main → every window: the avatar mode or model file changed. */
   AVATAR_CHANGED: 'lyla:avatar-changed',
   /** Main window → main → every window: mouth movement for the clip that just started playing. */

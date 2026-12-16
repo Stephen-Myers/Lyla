@@ -410,16 +410,26 @@ button {
   border-top: 1px solid rgba(77, 230, 255, 0.15);
 }
 
-.composer input {
+.composer {
+  align-items: flex-end;
+}
+
+/* Grows with what's typed, up to a few lines, then scrolls. */
+.composer textarea {
   flex: 1;
-  border-radius: 999px;
+  field-sizing: content;
+  max-height: 10rem;
+  resize: none;
+  font: inherit;
+  color: inherit;
+  border-radius: 1.2rem;
   border: 1px solid var(--panel-border);
   background: rgba(4, 10, 20, 0.65);
   padding: 0.75rem 1rem;
   outline: none;
 }
 
-.composer input:focus {
+.composer textarea:focus {
   border-color: var(--cyan);
   box-shadow: var(--glow);
 }
@@ -983,8 +993,13 @@ html.overlay #root {
 
 .overlay-input {
   width: 240px;
+  field-sizing: content;
+  max-height: 120px;
+  resize: none;
+  font-family: inherit;
+  color: inherit;
   padding: 6px 12px;
-  border-radius: 999px;
+  border-radius: 14px;
   border: 1px solid var(--panel-border);
   background: rgba(10, 18, 32, 0.92);
   outline: none;

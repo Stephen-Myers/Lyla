@@ -136,6 +136,8 @@ describe('companion settings', () => {
       localModel: 'gemma4:12b',
       avatar: 'orb',
       avatarOffsetY: 0,
+      avatarOffsetX: 0,
+      avatarZoom: 100,
     });
   });
 
@@ -212,8 +214,18 @@ describe('saving Settings', () => {
       localModel: 'm',
       avatar: 'vrm',
       avatarOffsetY: -12,
+      avatarOffsetX: 5,
+      avatarZoom: 60,
     });
-    expect(saved).toEqual({ overlay: true, allowFullscreenApps: ['x'], localModel: 'm', avatar: 'vrm', avatarOffsetY: -12 });
+    expect(saved).toEqual({
+      overlay: true,
+      allowFullscreenApps: ['x'],
+      localModel: 'm',
+      avatar: 'vrm',
+      avatarOffsetY: -12,
+      avatarOffsetX: 5,
+      avatarZoom: 60,
+    });
     expect('overlayPosition' in saved).toBe(false);
   });
 });

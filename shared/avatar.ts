@@ -4,12 +4,23 @@ import type { AssistantState } from './types';
 export type Mood = 'happy' | 'sad' | 'angry' | 'surprised' | 'relaxed';
 export type AvatarMode = 'orb' | 'vrm';
 
+/** Where the camera looks at her. Offsets are centimetres (+ right / up); zoom is a percent, 100 = head and shoulders. */
+export interface AvatarFraming {
+  offsetX: number;
+  offsetY: number;
+  zoom: number;
+}
+
+export const FRAMING_LIMITS: Record<keyof AvatarFraming, readonly [number, number]> = {
+  offsetX: [-50, 50],
+  offsetY: [-100, 40],
+  zoom: [30, 250],
+};
+
 /** What the windows need to know to draw her; `modelStamp` is the model file's mtime, null with no file. */
-export interface AvatarInfo {
+export interface AvatarInfo extends AvatarFraming {
   mode: AvatarMode;
   modelStamp: number | null;
-  /** Centimetres up (+) or down (−) in the frame. */
-  offsetY: number;
 }
 
 /** One spoken clip's mouth movement, sent when it starts playing. `atMs` is how far in playback already was. */
@@ -83,6 +94,18 @@ export function isVrmFile(head: Uint8Array): boolean {
 }
 
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+
+/** A framing from a renderer, clamped to the slider ranges; null if it isn't one. */
+export function avatarFraming(value: unknown): AvatarFraming | null {
+  const v = value as Partial<AvatarFraming> | null;
+  if (!v || !finite(v.offsetX) || !finite(v.offsetY) || !finite(v.zoom)) return null;
+  const clamp = (n: number, [lo, hi]: readonly [number, number]) => Math.min(hi, Math.max(lo, n));
+  return {
+    offsetX: clamp(v.offsetX, FRAMING_LIMITS.offsetX),
+    offsetY: clamp(v.offsetY, FRAMING_LIMITS.offsetY),
+    zoom: clamp(v.zoom, FRAMING_LIMITS.zoom),
+  };
+}
 
 /** Checks a cue from a renderer before the main process passes it on to other windows. */
 export function isAvatarCue(value: unknown): value is AvatarCue {

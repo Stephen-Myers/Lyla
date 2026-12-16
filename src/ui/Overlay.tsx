@@ -109,9 +109,10 @@ export function Overlay() {
         </div>
       )}
       {(hover || focused || text) && (
-        <input
+        <textarea
           className="overlay-input"
           data-hit
+          rows={1}
           value={text}
           placeholder="Talk to LYLA…"
           aria-label="Message LYLA"
@@ -128,8 +129,9 @@ export function Overlay() {
             window.lyla?.overlayTyping(false);
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && text.trim()) {
-              void window.lyla?.sendMessage(text.trim());
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              if (text.trim()) void window.lyla?.sendMessage(text.trim());
               setText('');
             } else if (e.key === 'Escape') {
               setText('');
