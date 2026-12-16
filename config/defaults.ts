@@ -99,6 +99,8 @@ export const DEFAULT_CONFIG: LylaConfig = {
     avatarOffsetY: 0,
     avatarOffsetX: 0,
     avatarZoom: 100,
+    avatarWidth: 180,
+    avatarHeight: 260,
   },
   usage: { inputPerMTok: null, outputPerMTok: null, sttPerMin: null, voicePer1kChars: null, dailyLimit: null },
   plugins: {},

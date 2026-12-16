@@ -138,6 +138,8 @@ describe('companion settings', () => {
       avatarOffsetY: 0,
       avatarOffsetX: 0,
       avatarZoom: 100,
+      avatarWidth: 180,
+      avatarHeight: 260,
     });
   });
 
@@ -216,6 +218,8 @@ describe('saving Settings', () => {
       avatarOffsetY: -12,
       avatarOffsetX: 5,
       avatarZoom: 60,
+      avatarWidth: 200,
+      avatarHeight: 300,
     });
     expect(saved).toEqual({
       overlay: true,
@@ -225,6 +229,8 @@ describe('saving Settings', () => {
       avatarOffsetY: -12,
       avatarOffsetX: 5,
       avatarZoom: 60,
+      avatarWidth: 200,
+      avatarHeight: 300,
     });
     expect('overlayPosition' in saved).toBe(false);
   });

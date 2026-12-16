@@ -944,11 +944,6 @@ html.overlay #root {
   box-shadow: 0 0 0 2px rgba(0, 229, 255, 0.35), 0 0 12px rgba(0, 229, 255, 0.25);
 }
 
-.overlay-orb.character {
-  width: 180px;
-  height: 260px;
-}
-
 .overlay-orb.character.hands-free canvas {
   /* The mic is open: a faint glow around her says so. */
   filter: drop-shadow(0 0 6px rgba(0, 229, 255, 0.55));

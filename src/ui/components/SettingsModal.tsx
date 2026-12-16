@@ -37,10 +37,18 @@ export function SettingsModal({
   const setMemory = (patch: Partial<MemoryConfig>) => setDraft({ ...draft, memory: { ...draft.memory, ...patch } });
   const setVoice = (patch: Partial<VoiceConfig>) => setDraft({ ...draft, voice: { ...draft.voice, ...patch } });
   // Camera sliders apply at once in every window, no Save needed.
-  const setFraming = (patch: Partial<Pick<CompanionConfig, 'avatarOffsetX' | 'avatarOffsetY' | 'avatarZoom'>>) => {
+  const setFraming = (
+    patch: Partial<Pick<CompanionConfig, 'avatarOffsetX' | 'avatarOffsetY' | 'avatarZoom' | 'avatarWidth' | 'avatarHeight'>>,
+  ) => {
     const companion = { ...draft.companion, ...patch };
     setDraft({ ...draft, companion });
-    window.lyla?.setAvatarFraming({ offsetX: companion.avatarOffsetX, offsetY: companion.avatarOffsetY, zoom: companion.avatarZoom });
+    window.lyla?.setAvatarFraming({
+      offsetX: companion.avatarOffsetX,
+      offsetY: companion.avatarOffsetY,
+      zoom: companion.avatarZoom,
+      width: companion.avatarWidth,
+      height: companion.avatarHeight,
+    });
   };
   const signed = (n: number) => `${n > 0 ? '+' : ''}${n}`;
   const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
@@ -665,12 +673,32 @@ export function SettingsModal({
                 value={draft.companion.avatarZoom}
                 onChange={(e) => setFraming({ avatarZoom: Number(e.target.value) })}
               />
+              <label>Overlay size: width ({draft.companion.avatarWidth}px)</label>
+              <input
+                type="range"
+                min={FRAMING_LIMITS.width[0]}
+                max={FRAMING_LIMITS.width[1]}
+                step={10}
+                value={draft.companion.avatarWidth}
+                onChange={(e) => setFraming({ avatarWidth: Number(e.target.value) })}
+              />
+              <label>Overlay size: height ({draft.companion.avatarHeight}px)</label>
+              <input
+                type="range"
+                min={FRAMING_LIMITS.height[0]}
+                max={FRAMING_LIMITS.height[1]}
+                step={10}
+                value={draft.companion.avatarHeight}
+                onChange={(e) => setFraming({ avatarHeight: Number(e.target.value) })}
+              />
               <button
                 className="mode-btn"
                 type="button"
-                onClick={() => setFraming({ avatarOffsetX: 0, avatarOffsetY: 0, avatarZoom: 100 })}
+                onClick={() =>
+                  setFraming({ avatarOffsetX: 0, avatarOffsetY: 0, avatarZoom: 100, avatarWidth: 180, avatarHeight: 260 })
+                }
               >
-                Reset camera
+                Reset camera and size
               </button>
               <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
                 Moves her live in both windows and saves itself. Zoom out and slide down to see her whole body.

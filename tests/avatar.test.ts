@@ -75,9 +75,12 @@ describe('avatar rules', () => {
   });
 
   it('overlay size and anchoring', () => {
-    expect(overlaySize('orb')).toEqual({ width: 340, height: 260 });
-    expect(overlaySize('vrm')).toEqual({ width: 360, height: 480 });
-    expect(keepBottomRight({ x: 1000, y: 700 }, overlaySize('orb'), overlaySize('vrm'))).toEqual({ x: 980, y: 480 });
+    const orb = overlaySize({ avatar: 'orb', avatarWidth: 180, avatarHeight: 260 });
+    const vrm = overlaySize({ avatar: 'vrm', avatarWidth: 180, avatarHeight: 260 });
+    expect(orb).toEqual({ width: 340, height: 260 });
+    expect(vrm).toEqual({ width: 360, height: 480 });
+    expect(overlaySize({ avatar: 'vrm', avatarWidth: 400, avatarHeight: 600 })).toEqual({ width: 580, height: 820 });
+    expect(keepBottomRight({ x: 1000, y: 700 }, orb, vrm)).toEqual({ x: 980, y: 480 });
   });
 });
 
@@ -123,13 +126,25 @@ describe('installAvatarFile', () => {
 
 describe('avatarFraming', () => {
   it('keeps a framing inside the slider ranges', () => {
-    expect(avatarFraming({ offsetX: 10, offsetY: -20, zoom: 80 })).toEqual({ offsetX: 10, offsetY: -20, zoom: 80 });
-    expect(avatarFraming({ offsetX: 999, offsetY: -999, zoom: 1 })).toEqual({ offsetX: 50, offsetY: -100, zoom: 30 });
+    expect(avatarFraming({ offsetX: 10, offsetY: -20, zoom: 80, width: 200, height: 300 })).toEqual({
+      offsetX: 10,
+      offsetY: -20,
+      zoom: 80,
+      width: 200,
+      height: 300,
+    });
+    expect(avatarFraming({ offsetX: 999, offsetY: -999, zoom: 1, width: 5000, height: 200.4 })).toEqual({
+      offsetX: 50,
+      offsetY: -100,
+      zoom: 30,
+      width: 600,
+      height: 200,
+    });
   });
 
   it('rejects anything that is not a framing', () => {
     expect(avatarFraming(null)).toBeNull();
     expect(avatarFraming({ offsetX: 0, offsetY: 0 })).toBeNull();
-    expect(avatarFraming({ offsetX: 0, offsetY: NaN, zoom: 100 })).toBeNull();
+    expect(avatarFraming({ offsetX: 0, offsetY: NaN, zoom: 100, width: 180, height: 260 })).toBeNull();
   });
 });

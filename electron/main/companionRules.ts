@@ -1,4 +1,4 @@
-import type { AvatarMode } from '../../shared/avatar';
+import type { CompanionConfig } from '../../shared/types';
 import type { Rect } from '../../vision/types';
 import type { ForegroundWindow, MicEntry } from '../../vision/window/inspector';
 
@@ -77,9 +77,11 @@ export function overlayPosition(
 
 type Size = { width: number; height: number };
 
-/** The 3D character needs a taller window than the orb. */
-export function overlaySize(mode: AvatarMode): Size {
-  return mode === 'vrm' ? { width: 360, height: 480 } : { width: 340, height: 260 };
+/** The orb's window, or the 3D character plus room for the speech bubble and text box. */
+export function overlaySize(c: Pick<CompanionConfig, 'avatar' | 'avatarWidth' | 'avatarHeight'>): Size {
+  return c.avatar === 'vrm'
+    ? { width: Math.max(360, c.avatarWidth + 180), height: c.avatarHeight + 220 }
+    : { width: 340, height: 260 };
 }
 
 /** The overlay's content sits in its bottom-right corner, so a resize keeps that corner still. */

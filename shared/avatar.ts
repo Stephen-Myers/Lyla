@@ -4,17 +4,24 @@ import type { AssistantState } from './types';
 export type Mood = 'happy' | 'sad' | 'angry' | 'surprised' | 'relaxed';
 export type AvatarMode = 'orb' | 'vrm';
 
-/** Where the camera looks at her. Offsets are centimetres (+ right / up); zoom is a percent, 100 = head and shoulders. */
+/**
+ * Where the camera looks at her and how big she is in the overlay. Offsets are centimetres (+ right / up);
+ * zoom is a percent, 100 = head and shoulders; width and height are the overlay character's pixels.
+ */
 export interface AvatarFraming {
   offsetX: number;
   offsetY: number;
   zoom: number;
+  width: number;
+  height: number;
 }
 
 export const FRAMING_LIMITS: Record<keyof AvatarFraming, readonly [number, number]> = {
   offsetX: [-50, 50],
   offsetY: [-100, 40],
   zoom: [30, 250],
+  width: [120, 600],
+  height: [160, 760],
 };
 
 /** What the windows need to know to draw her; `modelStamp` is the model file's mtime, null with no file. */
@@ -98,12 +105,15 @@ const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFi
 /** A framing from a renderer, clamped to the slider ranges; null if it isn't one. */
 export function avatarFraming(value: unknown): AvatarFraming | null {
   const v = value as Partial<AvatarFraming> | null;
-  if (!v || !finite(v.offsetX) || !finite(v.offsetY) || !finite(v.zoom)) return null;
+  if (!v || ![v.offsetX, v.offsetY, v.zoom, v.width, v.height].every(finite)) return null;
   const clamp = (n: number, [lo, hi]: readonly [number, number]) => Math.min(hi, Math.max(lo, n));
   return {
-    offsetX: clamp(v.offsetX, FRAMING_LIMITS.offsetX),
-    offsetY: clamp(v.offsetY, FRAMING_LIMITS.offsetY),
-    zoom: clamp(v.zoom, FRAMING_LIMITS.zoom),
+    offsetX: clamp(v.offsetX!, FRAMING_LIMITS.offsetX),
+    offsetY: clamp(v.offsetY!, FRAMING_LIMITS.offsetY),
+    zoom: clamp(v.zoom!, FRAMING_LIMITS.zoom),
+    // Whole pixels: they size a window.
+    width: Math.round(clamp(v.width!, FRAMING_LIMITS.width)),
+    height: Math.round(clamp(v.height!, FRAMING_LIMITS.height)),
   };
 }
 

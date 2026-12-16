@@ -30,6 +30,9 @@ export default function VrmAvatar({
   // Read every frame, so moving the Settings sliders reframes her without reloading the model.
   const framingRef = useRef(framing);
   framingRef.current = framing;
+  // Likewise the size, so resizing her doesn't reload the model either.
+  const sizeRef = useRef({ width, height });
+  sizeRef.current = { width, height };
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
 
@@ -60,9 +63,10 @@ export default function VrmAvatar({
       return;
     }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setSize(width, height);
+    let drawn = sizeRef.current;
+    renderer.setSize(drawn.width, drawn.height);
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(20, width / height, 0.1, 20);
+    const camera = new THREE.PerspectiveCamera(20, drawn.width / drawn.height, 0.1, 20);
     const light = new THREE.DirectionalLight(0xffffff, Math.PI);
     light.position.set(1, 1, 1).normalize();
     scene.add(light, new THREE.AmbientLight(0xffffff, 0.8));
@@ -199,6 +203,12 @@ export default function VrmAvatar({
       const chest = bone('chest');
       if (spine) spine.rotation.x = breath * 0.015;
       if (chest) chest.rotation.x = breath * 0.01;
+      if (sizeRef.current.width !== drawn.width || sizeRef.current.height !== drawn.height) {
+        drawn = sizeRef.current;
+        renderer.setSize(drawn.width, drawn.height);
+        camera.aspect = drawn.width / drawn.height;
+        camera.updateProjectionMatrix();
+      }
       placeCamera();
       gaze.position.set(camera.position.x + (thinking ? 0.5 : 0), camera.position.y + (thinking ? 0.3 : 0), camera.position.z);
 
@@ -217,7 +227,7 @@ export default function VrmAvatar({
       renderer.forceContextLoss();
       canvas.remove();
     };
-  }, [width, height]);
+  }, []);
 
   return <div ref={hostRef} className="vrm-avatar" style={{ width, height }} aria-label={`LYLA is ${state}`} />;
 }

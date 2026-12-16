@@ -248,6 +248,9 @@ export interface CompanionConfig {
   avatarOffsetX: number;
   /** Camera zoom in percent; 100 is head and shoulders, lower shows more of her. */
   avatarZoom: number;
+  /** The 3D character's size in the overlay, in pixels; the overlay window grows to fit. */
+  avatarWidth: number;
+  avatarHeight: number;
 }
 
 export type FactKind = 'fact' | 'preference' | 'person' | 'goal' | 'event' | 'note';

@@ -12,7 +12,7 @@ import {
 } from 'electron';
 import type { LylaAssistant } from '../../core/assistant';
 import { logger } from '../../core/logging';
-import { IPC, type LylaConfig } from '../../shared/types';
+import { IPC, type CompanionConfig, type LylaConfig } from '../../shared/types';
 import type { Rect } from '../../vision/types';
 import type { MicEntry, WindowInspector } from '../../vision/window/inspector';
 import { keepBottomRight, micInUse, overlayPosition, overlaySize, shouldBeQuiet } from './companionRules';
@@ -35,6 +35,8 @@ export interface CompanionDeps {
 export interface Companion {
   /** Settings changed somewhere else: rebuild the tray menu and re-apply overlay visibility. */
   refresh(): void;
+  /** Resize the overlay for a size not saved yet, while a Settings slider moves. */
+  previewSize(companion: CompanionConfig): void;
   setUpdateReady(version: string): void;
   dispose(): void;
 }
@@ -48,7 +50,9 @@ export function startCompanion(deps: CompanionDeps): Companion {
   let suspended = false;
   let ready = false;
   let updateVersion: string | null = null;
-  let size = overlaySize(deps.getConfig().companion.avatar);
+  let size = overlaySize(deps.getConfig().companion);
+  // The size the saved position was last kept in step with.
+  let savedSize = size;
 
   const place = () =>
     overlayPosition(
@@ -205,17 +209,24 @@ export function startCompanion(deps: CompanionDeps): Companion {
     tray.setContextMenu(Menu.buildFromTemplate(items));
   }
 
-  /** Orb ↔ 3D character: change the window's size without moving what's on screen. */
-  function resize(): void {
-    const next = overlaySize(deps.getConfig().companion.avatar);
+  /** Change the window's size without moving what's on screen. */
+  function setSize(next: typeof size): void {
     if (overlay.isDestroyed() || (next.width === size.width && next.height === size.height)) return;
     const [x, y] = overlay.getPosition();
     const pos = keepBottomRight({ x: x!, y: y! }, size, next);
     size = next;
     moveTo(pos.x, pos.y);
+  }
+
+  /** Orb ↔ 3D character, or her size from Settings. */
+  function resize(): void {
+    setSize(overlaySize(deps.getConfig().companion));
+    if (overlay.isDestroyed() || (size.width === savedSize.width && size.height === savedSize.height)) return;
+    savedSize = size;
     // A saved spot is the top-left corner, so it must follow; with none, placement is already bottom-right.
     if (deps.getConfig().companion.overlayPosition) {
-      deps.applyConfig({ companion: { ...deps.getConfig().companion, overlayPosition: pos } });
+      const [x, y] = overlay.getPosition();
+      deps.applyConfig({ companion: { ...deps.getConfig().companion, overlayPosition: { x: x!, y: y! } } });
     }
   }
 
@@ -295,6 +306,7 @@ export function startCompanion(deps: CompanionDeps): Companion {
 
   return {
     refresh,
+    previewSize: (companion) => setSize(overlaySize(companion)),
     setUpdateReady(version) {
       updateVersion = version;
       rebuildMenu();

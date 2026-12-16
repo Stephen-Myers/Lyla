@@ -142,6 +142,7 @@ export function Overlay() {
       )}
       <div
         className={`overlay-orb${showsCharacter(avatarInfo) ? ' character' : ''}${handsFree ? ' hands-free' : ''}`}
+        style={showsCharacter(avatarInfo) ? { width: avatarInfo!.width, height: avatarInfo!.height } : undefined}
         data-hit
         title="Drag to move · click to talk"
         onPointerDown={(e) => {
@@ -173,7 +174,7 @@ export function Overlay() {
           if (d && d.moved >= DRAG_THRESHOLD_PX) window.lyla?.overlayDragEnd();
         }}
       >
-        <Avatar state={state} info={avatarInfo} width={180} height={260} />
+        <Avatar state={state} info={avatarInfo} width={avatarInfo?.width ?? 180} height={avatarInfo?.height ?? 260} />
       </div>
     </div>
   );

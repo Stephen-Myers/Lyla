@@ -186,6 +186,8 @@ function avatarInfo(): AvatarInfo {
     offsetX: config.companion.avatarOffsetX,
     offsetY: config.companion.avatarOffsetY,
     zoom: config.companion.avatarZoom,
+    width: config.companion.avatarWidth,
+    height: config.companion.avatarHeight,
   };
 }
 
@@ -500,13 +502,20 @@ function registerIpc(): void {
   ipcMain.on(IPC.SET_AVATAR_FRAMING, (_event, value: unknown) => {
     const framing = avatarFraming(value);
     if (!framing) return;
+    const framed = {
+      avatarOffsetX: framing.offsetX,
+      avatarOffsetY: framing.offsetY,
+      avatarZoom: framing.zoom,
+      avatarWidth: framing.width,
+      avatarHeight: framing.height,
+    };
     broadcast(IPC.AVATAR_CHANGED, { ...avatarInfo(), ...framing });
+    companion?.previewSize({ ...(assistant?.getConfig() ?? loadConfig()).companion, ...framed });
     clearTimeout(framingSave);
     // Saved once the slider rests: saving rebuilds the assistant's providers.
     framingSave = setTimeout(() => {
-      applyConfig({
-        companion: { avatarOffsetX: framing.offsetX, avatarOffsetY: framing.offsetY, avatarZoom: framing.zoom },
-      } as Partial<LylaConfig>);
+      applyConfig({ companion: framed } as Partial<LylaConfig>);
+      companion?.refresh();
     }, 500);
   });
   ipcMain.on(IPC.AVATAR_CUE, (_event, cue: unknown) => {
