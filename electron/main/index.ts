@@ -558,7 +558,7 @@ app.whenReady().then(() => {
     screenManager,
     memoryPath,
     legacyMemoryFiles: legacyMemoryFiles(userData),
-    pluginSource: pluginStore, pluginRendererUrl });
+    pluginSource: pluginStore, pluginRendererUrl, windowInspector: inspector });
   wireAssistant(assistant);
   assistant.start();
   registerIpc();
