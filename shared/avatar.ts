@@ -3,6 +3,9 @@ import type { AssistantState } from './types';
 /** VRM preset expressions LYLA's face can take. */
 export type Mood = 'happy' | 'sad' | 'angry' | 'surprised' | 'relaxed';
 export type AvatarMode = 'orb' | 'vrm';
+/** Body movements she makes on top of breathing and talking. */
+export type Gesture = 'wave' | 'nod' | 'shake' | 'shrug' | 'cheer';
+export const GESTURES: readonly Gesture[] = ['wave', 'nod', 'shake', 'shrug', 'cheer'];
 
 /**
  * Where the camera looks at her and how big she is in the overlay. Offsets are centimetres (+ right / up);
@@ -36,6 +39,8 @@ export interface AvatarCue {
   frameMs: number;
   atMs: number;
   mood: Mood | null;
+  /** A movement for this sentence, like a wave for "Hey!". */
+  gesture?: Gesture | null;
 }
 
 export const AVATAR_MAX_BYTES = 200 * 1024 * 1024;
@@ -63,6 +68,38 @@ export function moodFromText(text: string): Mood | null {
     }
   }
   return null;
+}
+
+const GESTURE_TAGS: Record<string, Gesture> = {
+  waves: 'wave',
+  waving: 'wave',
+  nods: 'nod',
+  nodding: 'nod',
+  'shakes head': 'shake',
+  shrugs: 'shrug',
+  shrugging: 'shrug',
+  cheers: 'cheer',
+  cheering: 'cheer',
+};
+
+// Checked against how a sentence starts, so "No problem" or "Hi-fi" don't count.
+const GESTURE_WORDS: Array<[RegExp, Gesture]> = [
+  [/^(hey|hi|hello|heya|hiya|howdy|good (morning|afternoon|evening)|welcome back)\b(?!-)/i, 'wave'],
+  [/^(bye|goodbye|see (you|ya)|good ?night|take care|catch you later)\b/i, 'wave'],
+  [/\b(i don'?t know|i'?m not sure|no idea|who knows|hard to say)\b/i, 'shrug'],
+  [/^(yay|woo+|hooray|let'?s go+)\b/i, 'cheer'],
+  [/^(yes|yeah|yep|yup|sure|of course|absolutely|definitely|exactly|got it|okay|ok)\b/i, 'nod'],
+  [/^(no|nope|nah)\b(?![\s,]+(problem|worries|way|prob|need)\b)/i, 'shake'],
+];
+
+/** The movement one spoken sentence calls for: a tag such as [nods] first, else how it starts. */
+export function gestureFromText(text: string): Gesture | null {
+  for (const [, tag] of text.matchAll(/\[([^\]]{1,40})\]/g)) {
+    const gesture = GESTURE_TAGS[tag!.toLowerCase().trim()];
+    if (gesture) return gesture;
+  }
+  const words = text.replace(/\[[^\]]*\]/g, ' ').replace(/^[\s"'“‘(*_-]+/, '');
+  return GESTURE_WORDS.find(([pattern]) => pattern.test(words))?.[1] ?? null;
 }
 
 export function stateMood(state: AssistantState): Mood | null {
@@ -129,6 +166,7 @@ export function isAvatarCue(value: unknown): value is AvatarCue {
     c.frameMs > 0 &&
     finite(c.atMs) &&
     c.atMs >= 0 &&
-    (c.mood === null || (typeof c.mood === 'string' && Object.hasOwn(MOOD_WORDS, c.mood)))
+    (c.mood === null || (typeof c.mood === 'string' && Object.hasOwn(MOOD_WORDS, c.mood))) &&
+    (c.gesture == null || GESTURES.includes(c.gesture))
   );
 }

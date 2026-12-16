@@ -3,14 +3,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils, type VRM, type VRMHumanBoneName } from '@pixiv/three-vrm';
 import type { AssistantState } from '@shared/types';
-import { frameIntervalMs, levelAt, stateMood, type AvatarCue, type AvatarFraming, type Mood } from '@shared/avatar';
+import { frameIntervalMs, levelAt, stateMood, type AvatarCue, type AvatarFraming, type Gesture, type Mood } from '@shared/avatar';
+import { applyArms, ARM_DOWN_RAD, basePose, GESTURE_MS, mixPose, withGesture } from '../gestures';
 
 const MOODS: Mood[] = ['happy', 'sad', 'angry', 'surprised', 'relaxed'];
 const BLINK_MS = 180;
 const MOOD_EASE_S = 0.3;
-const ARM_DOWN_RAD = 1.2;
 
-/** LYLA as a VRM character: head and shoulders, blinking, breathing, talking with her voice. */
+/** LYLA as a VRM character: blinking, breathing, gesturing and talking with her voice. */
 export default function VrmAvatar({
   state,
   framing,
@@ -76,9 +76,15 @@ export default function VrmAvatar({
 
     let cue: AvatarCue | null = null;
     let cueStart = 0;
+    let gesture: { name: Gesture; start: number } | null = null;
+    // One at a time: a new sentence doesn't cut off a wave halfway.
+    const startGesture = (name: Gesture) => {
+      if (!gesture) gesture = { name, start: performance.now() };
+    };
     const unCue = api.onAvatarCue((c) => {
       cue = c;
       cueStart = performance.now() - c.atMs;
+      if (c.gesture) startGesture(c.gesture);
     });
 
     let vrm: VRM | null = null;
@@ -112,21 +118,25 @@ export default function VrmAvatar({
       }
     })();
 
+    // Which way each arm lies, and which way she faces, differ between VRM versions; lowerArms finds out.
+    const side = { left: -1, right: 1 };
+    let facing = 1;
+
     /** Out of the T-pose. Which way is "down" differs between VRM versions, so check and flip. */
     function lowerArms(): void {
-      for (const [upper, lower, sign] of [
-        ['leftUpperArm', 'leftLowerArm', -1],
-        ['rightUpperArm', 'rightLowerArm', 1],
-      ] as const) {
-        const u = bone(upper);
-        const l = bone(lower);
+      for (const which of ['left', 'right'] as const) {
+        const u = bone(`${which}UpperArm`);
+        const l = bone(`${which}LowerArm`);
         if (!u || !l) continue;
-        u.rotation.z = sign * ARM_DOWN_RAD;
+        u.rotation.z = side[which] * ARM_DOWN_RAD;
         vrm!.update(0);
         if (l.getWorldPosition(new THREE.Vector3()).y > u.getWorldPosition(new THREE.Vector3()).y) {
-          u.rotation.z = -sign * ARM_DOWN_RAD;
+          side[which] = -side[which];
+          u.rotation.z = side[which] * ARM_DOWN_RAD;
         }
       }
+      // Her right arm lies along −X exactly when she faces +Z.
+      facing = side.right;
     }
 
     // Where her head is at rest; the camera frames from here, not from the swaying head.
@@ -150,6 +160,8 @@ export default function VrmAvatar({
     }
 
     const moodWeight: Record<Mood, number> = { happy: 0, sad: 0, angry: 0, surprised: 0, relaxed: 0 };
+    let body = basePose('idle', 0, 0);
+    let lastState = stateRef.current;
     let mouth = 0;
     let headYaw = 0;
     let headRoll = 0;
@@ -161,8 +173,10 @@ export default function VrmAvatar({
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
       const s = stateRef.current;
-      // A small allowance so 30 fps on a 60 Hz screen doesn't drop to 20.
-      if (!vrm || now - last < frameIntervalMs(s) - 4) return;
+      if (s !== lastState && s === 'celebrating') startGesture('cheer');
+      lastState = s;
+      // A small allowance so 30 fps on a 60 Hz screen doesn't drop to 20. Gestures always get 30.
+      if (!vrm || now - last < (gesture ? 1000 / 30 : frameIntervalMs(s)) - 4) return;
       last = now;
       const dt = Math.min((now - prev) / 1000, 0.25);
       prev = now;
@@ -193,10 +207,20 @@ export default function VrmAvatar({
       const thinking = s === 'thinking' || s === 'working';
       headYaw += (Math.sin(t * 0.5) * 0.05 + (thinking ? 0.15 : 0) - headYaw) * ease(4);
       headRoll += (Math.sin(t * 0.37) * 0.03 + (s === 'listening' ? 0.08 : 0) - headRoll) * ease(4);
+      // The resting pose eases between idle, talking and thinking; a gesture blends in over it.
+      body = mixPose(body, basePose(s, mouth, t), ease(6));
+      let pose = body;
+      if (gesture) {
+        const p = (now - gesture.start) / GESTURE_MS[gesture.name];
+        if (p >= 1) gesture = null;
+        else pose = withGesture(body, gesture.name, p);
+      }
+      applyArms(bone, pose, side, facing);
       const head = bone('head');
       if (head) {
-        head.rotation.y = headYaw;
-        head.rotation.z = headRoll;
+        head.rotation.x = facing * pose.nod;
+        head.rotation.y = headYaw + pose.shake;
+        head.rotation.z = headRoll + pose.tilt;
       }
       const breath = Math.sin((t * 2 * Math.PI) / 4);
       const spine = bone('spine');

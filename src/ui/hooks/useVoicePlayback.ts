@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import type { SpeakPayload } from '@shared/types';
-import { LEVEL_FRAME_MS, loudnessLevels, moodFromText } from '@shared/avatar';
+import { gestureFromText, LEVEL_FRAME_MS, loudnessLevels, moodFromText } from '@shared/avatar';
 
 interface Clip {
   payload: SpeakPayload;
@@ -60,7 +60,8 @@ export function useVoicePlayback() {
         el.onplaying = () => {
           void next.levels.then((levels) => {
             if (audio !== el || !levels) return;
-            api.avatarCue({ levels, frameMs: LEVEL_FRAME_MS, atMs: el.currentTime * 1000, mood: moodFromText(next.payload.text) });
+            const text = next.payload.text;
+            api.avatarCue({ levels, frameMs: LEVEL_FRAME_MS, atMs: el.currentTime * 1000, mood: moodFromText(text), gesture: gestureFromText(text) });
           });
         };
         // ended, error and a rejected play() can overlap: only the first moves on.
