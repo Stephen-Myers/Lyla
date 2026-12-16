@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPrivateHost, pageText, parseSearchResults, readWebPage, searchWeb } from '../tools/web';
+import { isPrivateHost, pageText, parseSearchResults, plainQuery, readWebPage, refusesLyla, searchWeb } from '../tools/web';
 
 const html = (body: string, init: ResponseInit & { url?: string } = {}) => {
   const res = new Response(body, { headers: { 'content-type': 'text/html' }, ...init });
@@ -66,5 +66,33 @@ describe('reading pages', () => {
     for (const host of ['example.com', '8.8.8.8', '172.32.0.1', 'fcbarcelona.com', 'wiki.warframe.com']) {
       expect(isPrivateHost(host), host).toBe(false);
     }
+  });
+});
+
+describe('sites that refuse LYLA', () => {
+  it('skips a site that answered 403 instead of asking again', async () => {
+    let fetched = 0;
+    const fetcher = async () => {
+      fetched += 1;
+      return html('no', { status: 403 });
+    };
+    await expect(readWebPage('https://blocked.example/a', fetcher)).rejects.toThrow(/answered 403/);
+    await expect(readWebPage('https://blocked.example/b', fetcher)).rejects.toThrow(/already refused/);
+    expect(fetched).toBe(1);
+    expect(refusesLyla('https://blocked.example/c')).toBe(true);
+    expect(refusesLyla('https://open.example/c')).toBe(false);
+  });
+});
+
+describe('search retries', () => {
+  it('drops quotes and site: when the exact search finds nothing', async () => {
+    const asked: string[] = [];
+    const results = await searchWeb('site:netflix.com "Valhalla" waterfall', async (url) => {
+      asked.push(decodeURIComponent(String(url).split('q=')[1]!));
+      return html(asked.length === 1 ? '<p>No results.</p>' : RESULTS);
+    });
+    expect(asked).toEqual(['site:netflix.com "Valhalla" waterfall', 'Valhalla waterfall']);
+    expect(results).toHaveLength(1);
+    expect(plainQuery('Valhalla waterfall')).toBe('Valhalla waterfall');
   });
 });

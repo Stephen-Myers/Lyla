@@ -16,7 +16,7 @@ export interface RecorderLike {
 
 export interface HandsFreeDeps {
   makeRecorder(): RecorderLike | null;
-  /** Speech confirmed: interrupt her. */
+  /** Speech confirmed: show she is listening (it interrupts her only once it holds words). */
   speechStart(): void;
   /** A confirmed utterance went nowhere: take her out of listening. */
   speechDrop(): void;

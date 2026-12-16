@@ -62,6 +62,11 @@ import { localDay, meteredLlm, meteredVision, summarizeUsage, type UsageDelta, t
  */
 export const HISTORY_TOKENS = 6000;
 /** Earlier tool results shrink to this many characters; only the latest turn's stay whole. */
+/** Rounds of tool calls in one answer; the last round must answer with words. */
+const MAX_TOOL_STEPS = 6;
+const LAST_STEP_NOTE =
+  'This is your last step for this answer: no more tools. Answer now from what you found, and say plainly what you could not find.';
+const OUT_OF_STEPS = "I ran out of research steps before I could finish. Ask me again and I'll pick up from what I found.";
 const OLD_TOOL_RESULT_CHARS = 240;
 /** Fold dropped messages into the running summary once this many pile up. */
 const SUMMARY_BATCH = 6;
@@ -773,6 +778,26 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     return this.stt !== null;
   }
 
+  /**
+   * Hands-free heard speech. While she is answering, sound alone (a show, a game) changes nothing:
+   * only a clip that turns out to hold words takes over, through chat().
+   */
+  heardSpeech(): void {
+    if (this.replying() || this.state === 'listening') return;
+    this.setState('listening');
+  }
+
+  /** Writing, working or still speaking a reply. */
+  private replying(): boolean {
+    return !!this.abort || this.audioPlaying || this.ttsBusy || this.ttsQueue.length > 0;
+  }
+
+  /** Done with a clip that brought no message: back to idle unless a reply is still going. */
+  private doneHearing(): void {
+    if (this.state === 'listening') this.setState('idle');
+    this.settleIdle();
+  }
+
   /** The mic opened. Whatever she was saying, writing or about to send is dropped (barge-in). */
   startListening(): void {
     this.abortActive('Interrupted');
@@ -797,8 +822,10 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   /** A recorded clip from the renderer: transcribe it and send the words as the user's message. */
   async hear(clip: unknown): Promise<void> {
     const checked = checkClip(clip);
+    // Always-on listening picks up shows and games; only a deliberate press reports an empty clip.
+    const handsFree = (clip as { source?: unknown } | null)?.source === 'hands-free';
     if (!checked.ok || !this.stt) {
-      this.setState('idle');
+      this.doneHearing();
       if (!checked.ok && checked.reason === 'too-short') return;
       if (!checked.ok) logger.warn('voice', 'Recording failed', checked.message);
       this.notice(`I couldn't hear that: ${checked.ok ? 'speech-to-text is not set up' : checked.message}`);
@@ -806,7 +833,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     }
     const hearing = new AbortController();
     this.hearing = hearing;
-    this.setState('thinking');
+    if (!this.replying()) this.setState('thinking');
     let text: string;
     try {
       text = await this.stt.transcribe(checked.bytes, checked.mimeType, hearing.signal);
@@ -822,7 +849,8 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     if (this.hearing !== hearing) return;
     this.hearing = null;
     if (!text.trim()) {
-      this.notice("I didn't catch that.");
+      if (handsFree) this.doneHearing();
+      else this.notice("I didn't catch that.");
       return;
     }
     await this.handleSlashOrMessage(text);
@@ -854,9 +882,10 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
 
     let currentAssistant = assistantMessage;
 
-    // Multi-step tool loop (bounded)
-    for (let step = 0; step < 4; step++) {
+    // Multi-step tool loop (bounded); the last step must answer, so a turn never ends in silence.
+    for (let step = 0; step < MAX_TOOL_STEPS; step++) {
       if (signal.aborted) return;
+      const lastStep = step === MAX_TOOL_STEPS - 1;
 
       const visual = this.screens.getRecentVisualContext(VISUAL_CONTEXT_MAX_AGE_MS);
       // The stable part comes first so providers can cache it across turns;
@@ -880,6 +909,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
         .filter((line) => line !== '')
         .join('\n');
       const volatile = [
+        lastStep ? LAST_STEP_NOTE : '',
         memory.volatile,
         visual
           ? `Latest visual context (what you saw ${describeAge(visual.ageMs)}):\n${formatVisualContextForPrompt(visual.context)}`
@@ -920,8 +950,12 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       // The rest of this step is spoken too, such as "Let me look." before a tool call.
       if (this.splitter) this.enqueueSpeech(this.splitter.flush());
 
-      if (!pendingToolCalls.length) {
-        currentAssistant.content = stepContent || currentAssistant.content || "I'm here. Tell me what you need.";
+      if (!pendingToolCalls.length || lastStep) {
+        // Tools asked for on the last step are not run: say so instead of stopping without a word.
+        const outOfSteps = pendingToolCalls.length ? OUT_OF_STEPS : '';
+        currentAssistant.content =
+          [stepContent.trim(), outOfSteps].filter(Boolean).join(' ') || currentAssistant.content || "I'm here. Tell me what you need.";
+        if (outOfSteps && this.splitter) this.enqueueSpeech(splitForSpeech(outOfSteps));
         currentAssistant.status = 'complete';
         logger.conversation('assistant', currentAssistant.content);
         return;

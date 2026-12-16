@@ -93,19 +93,53 @@ async function get(fetcher: Fetcher, url: string, accept: string): Promise<{ bod
   return { body: body.slice(0, MAX_PAGE_BYTES), type: res.headers.get('content-type') ?? '', finalUrl };
 }
 
+/**
+ * Sites that refused LYLA since the app started; asking again only wastes a research step.
+ * shortcut: kept in memory for this run only, persist it if sites stay blocked across restarts.
+ */
+const refused = new Set<string>();
+
+/** Whether this address is on a site that already refused LYLA. */
+export function refusesLyla(raw: string): boolean {
+  const url = parseWebUrl(raw);
+  return !!url && refused.has(url.hostname);
+}
+
+/** The query without quotes and search operators, which the plain-HTML search often can't match. */
+export function plainQuery(query: string): string {
+  return query
+    .replace(/\b(?:site|inurl|intitle|filetype):\S+/gi, ' ')
+    .replace(/["“”]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export async function searchWeb(query: string, fetcher: Fetcher): Promise<SearchResult[]> {
-  const { body } = await get(fetcher, `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, 'text/html');
-  if (/anomaly-modal|challenge-form|captcha/i.test(body) && !body.includes('result__a')) {
-    throw new Error('the search site asked for a human check');
-  }
-  return parseSearchResults(body);
+  const once = async (q: string) => {
+    const { body } = await get(fetcher, `https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`, 'text/html');
+    if (/anomaly-modal|challenge-form|captcha/i.test(body) && !body.includes('result__a')) {
+      throw new Error('the search site asked for a human check');
+    }
+    return parseSearchResults(body);
+  };
+  const results = await once(query);
+  const plain = plainQuery(query);
+  return results.length || !plain || plain === query ? results : once(plain);
 }
 
 export async function readWebPage(raw: string, fetcher: Fetcher): Promise<{ title: string; url: string; text: string; truncated: boolean }> {
   const url = parseWebUrl(raw);
   if (!url) throw new Error('only http and https addresses can be read');
   if (isPrivateHost(url.hostname)) throw new Error('addresses on your own network are not read');
-  const { body, type, finalUrl } = await get(fetcher, url.href, 'text/html,text/plain;q=0.9');
+  if (refused.has(url.hostname)) throw new Error(`${url.hostname} already refused LYLA, so it was skipped; read a different result`);
+  let page: Awaited<ReturnType<typeof get>>;
+  try {
+    page = await get(fetcher, url.href, 'text/html,text/plain;q=0.9');
+  } catch (error) {
+    if (error instanceof Error && /answered (401|403)$/.test(error.message)) refused.add(url.hostname);
+    throw error;
+  }
+  const { body, type, finalUrl } = page;
   if (type && !/text\/(html|plain)|xhtml/i.test(type)) throw new Error(`it is not a web page (${type.split(';')[0]})`);
   const { title, text } = /text\/plain/i.test(type) ? { title: '', text: body.trim() } : pageText(body);
   return { title, url: finalUrl, text: text.slice(0, MAX_PAGE_CHARS), truncated: text.length > MAX_PAGE_CHARS };

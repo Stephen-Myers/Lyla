@@ -472,7 +472,7 @@ function registerIpc(): void {
   });
   ipcMain.on(IPC.VOICE_SPEECH, (_event, what: unknown) => {
     if (what === 'start') {
-      if (assistant?.getSnapshot().state !== 'listening') assistant?.startListening();
+      assistant?.heardSpeech();
     } else if (what === 'drop') assistant?.cancelListening();
   });
   ipcMain.on(IPC.PLAYBACK_IDLE, () => assistant?.playbackIdle());

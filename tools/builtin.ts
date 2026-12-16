@@ -2,7 +2,7 @@ import { z } from 'zod';
 import si from 'systeminformation';
 import type { ToolDefinition, ToolRegistry } from './types';
 import { appNameProblem, parseWebUrl, windowsLauncher, type Launcher } from './launch';
-import { readWebPage, searchWeb, type Fetcher } from './web';
+import { readWebPage, searchWeb, type Fetcher, refusesLyla } from './web';
 import type { MemoryStore } from '../core/memory';
 import type { SystemTelemetry } from '../shared/types';
 
@@ -127,7 +127,10 @@ function webSearchTool(fetcher: Fetcher): ToolDefinition<{ query: string }> {
         if (!results.length) {
           return { ok: false, output: '', error: `The search for "${q}" came back with no readable results. ${NO_GUESSING}` };
         }
-        const lines = results.map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}${r.snippet ? `\n   ${r.snippet}` : ''}`);
+        const lines = results.map(
+          (r, i) =>
+            `${i + 1}. ${r.title}\n   ${r.url}${refusesLyla(r.url) ? ' (this site refuses LYLA; read another)' : ''}${r.snippet ? `\n   ${r.snippet}` : ''}`,
+        );
         return {
           ok: true,
           output: `Search results for "${q}" (snippets only; say where a fact came from):\n${lines.join('\n')}`,

@@ -620,3 +620,64 @@ describe('hands-free', () => {
     );
   });
 });
+
+describe('hands-free while she answers', () => {
+  const clip = { bytes: new Uint8Array(10), mimeType: 'audio/webm', durationMs: 1500, source: 'hands-free' as const };
+
+  it('a show or game opening the mic does not cut off her answer', async () => {
+    const { assistant } = hearing(vi.fn(async () => ''));
+    (assistant as unknown as { abort: AbortController }).abort = new AbortController();
+    const stopped = vi.fn();
+    assistant.on('stopSpeak', stopped);
+    assistant.heardSpeech();
+    expect(stopped).not.toHaveBeenCalled();
+    expect(assistant.getSnapshot().state).not.toBe('listening');
+  });
+
+  it('stays quiet when a hands-free clip held no words, but a press still says so', async () => {
+    const a = hearing(vi.fn(async () => '')).assistant;
+    a.heardSpeech();
+    expect(a.getSnapshot().state).toBe('listening');
+    await a.hear(clip);
+    expect(a.getSnapshot().messages.some((m) => m.content === "I didn't catch that.")).toBe(false);
+    expect(a.getSnapshot().state).toBe('idle');
+    const b = hearing(vi.fn(async () => '')).assistant;
+    await b.hear({ ...clip, source: 'push-to-talk' });
+    expect(b.getSnapshot().messages.at(-1)?.content).toBe("I didn't catch that.");
+  });
+});
+
+describe('a long research answer', () => {
+  const setup = (answerOnLastStep: boolean) => {
+    const { assistant } = hearing(vi.fn());
+    assistant.getConfig().llm.provider = 'openai';
+    const calls: string[] = [];
+    (assistant as unknown as { llm: LLMProvider }).llm = {
+      id: 'fake',
+      async *completeStream(request) {
+        const last = request.messages.some((m) => m.content.includes('This is your last step'));
+        calls.push(last ? 'last' : 'step');
+        if (last && answerOnLastStep) yield { type: 'token', token: 'Here is what I found.' };
+        else yield { type: 'tool_call', toolCall: { id: `c${calls.length}`, name: 'get_current_time', arguments: '{}' } };
+        yield { type: 'done' };
+      },
+    };
+    return { assistant, calls };
+  };
+
+  it('answers on the last step instead of going quiet', async () => {
+    const { assistant, calls } = setup(true);
+    await assistant.chat('why did they go down the waterfall?');
+    expect(calls).toEqual(['step', 'step', 'step', 'step', 'step', 'last']);
+    expect(assistant.getSnapshot().messages.at(-1)?.content).toBe('Here is what I found.');
+  });
+
+  it('says it ran out of steps if the model still wants a tool', async () => {
+    const { assistant } = setup(false);
+    await assistant.chat('why did they go down the waterfall?');
+    const last = assistant.getSnapshot().messages.at(-1);
+    expect(last?.content).toMatch(/ran out of research steps/);
+    expect(last?.toolCalls).toBeUndefined();
+    expect(assistant.getSnapshot().state).toBe('idle');
+  });
+});
