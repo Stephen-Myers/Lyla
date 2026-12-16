@@ -35,6 +35,15 @@ export interface AppWindow {
   minimized: boolean;
 }
 
+/** One app in Windows' now-playing list (the media panel by the volume control). */
+export interface MediaSession {
+  /** App id, e.g. Spotify.exe or Chrome; Firefox reports a hash. */
+  app: string;
+  playing: boolean;
+  title: string;
+  artist: string;
+}
+
 export type WindowAction = 'minimize' | 'restore' | 'close';
 export type WindowActionResult = { ok: true } | { ok: false; error: string };
 
@@ -78,6 +87,8 @@ export interface WindowInspector {
   readPage?(): Promise<BrowserPage | { error: string } | null>;
   /** Typing and scrolling bring the browser forward and send keys only while it stays in front. */
   actOnPage?(action: PageAction): Promise<WindowActionResult | null>;
+  /** What apps report playing; null when unavailable. Titles only, never a screenshot. */
+  getNowPlaying?(): Promise<MediaSession[] | null>;
   /** Release background resources such as helper processes. */
   dispose?(): void;
 }

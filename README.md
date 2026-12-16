@@ -83,6 +83,8 @@ While LYLA is open, a small orb sits on top of your other windows, bottom-right 
 
 She goes quiet (overlay hidden, nothing spoken aloud) while another app is fullscreen or another program is using the microphone, or when you turn on **Do Not Disturb** in the tray. Her messages still land in the chat. Apps listed under **Settings → Companion** can be fullscreen without hiding her, which is useful for an emulator. Vision and telemetry pause while the PC is locked or asleep.
 
+She also notices what's playing out of sight, from Windows' now-playing info (the media panel by the volume control): the app, the title it reports, and whether it's playing. Netflix only reports "Netflix", so she knows a show is on but not which episode. She can mention it once when something has played in the background for about 2 minutes and once after 45, through the same quiet rules and cooldowns as her other remarks, and she knows it when you ask. Background windows are never screenshotted, and apps on the vision exclusion list are left out.
+
 The tray icon has Open, Show overlay, Mute, Pause vision, Do Not Disturb, and Quit. Closing the main window quits LYLA completely. LYLA never starts on its own at login.
 
 ### Plugins (optional)
@@ -140,5 +142,6 @@ tests/             Automated tests
 - Settings and memory live in `%APPDATA%/lyla` (`lyla-config.json` and the memory store). API keys stay there.
 - Conversation text is not written to logs unless conversation logging is turned on.
 - Screen captures used for vision stay in the app user-data folder.
+- Background awareness reads only Windows' now-playing titles and, when a player gives none, its window title. Nothing about it is saved.
 - There is no always-on microphone. Speech today is playback only.
 

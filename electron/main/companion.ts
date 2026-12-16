@@ -12,12 +12,15 @@ import {
 } from 'electron';
 import type { LylaAssistant } from '../../core/assistant';
 import { logger } from '../../core/logging';
+import { nowPlaying, type NowPlaying } from '../../core/proactiveRules';
 import { IPC, type CompanionConfig, type LylaConfig } from '../../shared/types';
 import type { Rect } from '../../vision/types';
 import type { MicEntry, WindowInspector } from '../../vision/window/inspector';
 import { keepBottomRight, micInUse, overlayPosition, overlaySize, shouldBeQuiet } from './companionRules';
 
 const QUIET_POLL_MS = 3000;
+/** Polls between now-playing checks (15 s). */
+const MEDIA_EVERY = 5;
 
 export interface CompanionDeps {
   preload: string;
@@ -237,6 +240,8 @@ export function startCompanion(deps: CompanionDeps): Companion {
   }
 
   let polling = false;
+  let media: NowPlaying[] = [];
+  let polls = 0;
   async function poll(): Promise<void> {
     if (polling) return;
     polling = true;
@@ -270,8 +275,17 @@ export function startCompanion(deps: CompanionDeps): Companion {
         quietReason = reason;
         applyState();
       }
+      // Now-playing every 15 s; window titles only when a player gave no title.
+      if (suspended) media = [];
+      else if (polls++ % MEDIA_EVERY === 0) {
+        const sessions = (await deps.inspector.getNowPlaying?.().catch(() => null)) ?? [];
+        const untitled = sessions.some((s) => s.playing && !s.title.trim());
+        const windows = untitled ? ((await deps.inspector.listWindows?.().catch(() => null)) ?? null) : null;
+        media = nowPlaying(sessions, windows, foreground);
+      }
       deps.assistant.observeActivity({
         now: Date.now(),
+        media,
         foreground,
         idleMs: powerMonitor.getSystemIdleTime() * 1000,
         locked: suspended,

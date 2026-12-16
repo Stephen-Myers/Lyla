@@ -13,6 +13,7 @@ import type {
   WindowAction,
   WindowActionResult,
   WindowInspector,
+  MediaSession,
 } from './inspector';
 
 /**
@@ -258,6 +259,28 @@ function Get-LylaWindows {
   }
   return (ConvertTo-Json -Compress -InputObject @($items))
 }
+# Windows' now-playing sessions, through WinRT. The manager is made once and kept.
+$script:LylaMedia = $null
+function Wait-LylaOp($op, [type]$t) {
+  $task = $script:LylaAsTask.MakeGenericMethod($t).Invoke($null, @($op))
+  if (-not $task.Wait(3000)) { return $null }
+  return $task.Result
+}
+function Get-LylaMedia {
+  if (-not $script:LylaMedia) {
+    Add-Type -AssemblyName System.Runtime.WindowsRuntime
+    $null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
+    $script:LylaAsTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -like 'IAsyncOperation*' } | Select-Object -First 1
+    $script:LylaMedia = Wait-LylaOp ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
+    if (-not $script:LylaMedia) { return 'null' }
+  }
+  $items = @()
+  foreach ($s in $script:LylaMedia.GetSessions()) {
+    $p = Wait-LylaOp ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
+    $items += @{ app = $s.SourceAppUserModelId; playing = ($s.GetPlaybackInfo().PlaybackStatus -eq 'Playing'); title = if ($p) { $p.Title } else { '' }; artist = if ($p) { $p.Artist } else { '' } }
+  }
+  return (ConvertTo-Json -Compress -InputObject @($items))
+}
 function Set-LylaWindow($req) {
   $h = [IntPtr][int64]$req.window
   if (-not [LylaFg]::IsWindow($h)) { return '{"ok":false,"error":"That window is already gone."}' }
@@ -275,6 +298,8 @@ while ($true) {
   if ($null -eq $line) { break }
   if ($line -eq 'mic') {
     try { $out = Get-LylaMic } catch { $out = 'null' }
+  } elseif ($line -eq 'media') {
+    try { $out = Get-LylaMedia } catch { $out = 'null' }
   } elseif ($line -eq 'windows') {
     try { $out = Get-LylaWindows } catch { $out = 'null' }
   } elseif ($line.StartsWith('window ')) {
@@ -323,6 +348,10 @@ export class WindowsWindowInspector implements WindowInspector {
   async selectBrowserTab(tab: BrowserTab): Promise<TabSwitch | null> {
     const request = Buffer.from(JSON.stringify({ window: tab.window, title: tab.title }), 'utf8').toString('base64');
     return parseTabSwitch(await this.enqueue(`select ${request}`));
+  }
+
+  async getNowPlaying(): Promise<MediaSession[] | null> {
+    return parseMediaSessions(await this.enqueue('media'));
   }
 
   async listWindows(): Promise<AppWindow[] | null> {
@@ -506,6 +535,20 @@ export function parseAppWindows(raw: string | null): AppWindow[] | null {
         minimized: e.minimized === true,
       }))
       .filter((w) => w.window && w.title);
+  } catch {
+    return null;
+  }
+}
+
+export function parseMediaSessions(raw: string | null): MediaSession[] | null {
+  if (!raw || raw === 'null') return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return null;
+    return parsed
+      .filter((e): e is Record<string, unknown> => Boolean(e) && typeof e === 'object')
+      .map((e) => ({ app: String(e.app ?? ''), playing: e.playing === true, title: String(e.title ?? ''), artist: String(e.artist ?? '') }))
+      .filter((s) => s.app);
   } catch {
     return null;
   }

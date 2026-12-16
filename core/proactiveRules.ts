@@ -1,6 +1,6 @@
 /** Pure rules for LYLA speaking up on her own: triggers, the gate, the budget and learning. */
 
-export type ProactiveKind = 'app_switch' | 'long_stretch' | 'error_title' | 'back' | 'time_of_day' | 'musing';
+export type ProactiveKind = 'app_switch' | 'long_stretch' | 'error_title' | 'back' | 'time_of_day' | 'musing' | 'background_media';
 
 export interface ProactiveTrigger {
   kind: ProactiveKind;
@@ -12,6 +12,61 @@ export interface ProactiveTrigger {
   detail: string;
   /** Whether a glance at the screen helps decide. */
   glance: boolean;
+  /** What a background remark is about, checked against the vision exclusion list. */
+  about?: { app: string; title: string };
+}
+
+/** Something playing on the PC, from Windows' now-playing sessions. */
+export interface NowPlaying {
+  /** Process name, e.g. firefox or spotify. */
+  app: string;
+  title: string;
+  artist: string;
+  /** The player's window title, only when the session gave no title. */
+  window: string | null;
+  /** The player is the window in front, showing it. */
+  inFocus: boolean;
+}
+
+/** A media session's app id as a process name. */
+export function mediaAppName(id: string): string {
+  const name = (id.split('!').pop() ?? id).replace(/\.exe$/i, '');
+  // shortcut: Firefox's id is a hash of its install folder; map it properly if another app ever uses 16 hex digits.
+  if (/^[0-9a-f]{16}$/i.test(name)) return 'firefox';
+  if (/msedge/i.test(name)) return 'msedge';
+  if (/chrome/i.test(name)) return 'chrome';
+  return name.toLowerCase();
+}
+
+/** What is playing now, and whether it's out of sight. */
+export function nowPlaying(
+  sessions: Array<{ app: string; playing: boolean; title: string; artist: string }>,
+  windows: Array<{ process: string; title: string }> | null,
+  foreground: ActivitySample['foreground'],
+): NowPlaying[] {
+  return sessions
+    .filter((s) => s.playing)
+    .map((s) => {
+      const app = mediaAppName(s.app);
+      const title = s.title.trim();
+      const front = foreground?.processName.toLowerCase() === app;
+      // A browser in front on another tab is not showing what plays.
+      const inFocus = front && (!title || foreground!.title.toLowerCase().includes(title.toLowerCase()));
+      const window = title ? null : (windows?.find((w) => w.process.toLowerCase() === app)?.title ?? null);
+      return { app, title, artist: s.artist.trim(), window, inFocus };
+    });
+}
+
+/** One line for her chat context, so she can answer "what am I watching?". */
+export function mediaContext(media: NowPlaying[]): string {
+  if (!media.length) return '';
+  const items = media.map((m) => `${describeMedia(m)} in ${m.app}${m.inFocus ? '' : ' (in the background)'}`);
+  return `Playing on the PC right now (from Windows' now-playing info; the episode or scene is not known): ${items.join('; ')}.`;
+}
+
+function describeMedia(m: NowPlaying): string {
+  if (m.title) return `"${m.title}"${m.artist ? ` by ${m.artist}` : ''}`;
+  return m.window ? `something in the window "${m.window}"` : 'something';
 }
 
 export interface ActivitySample {
@@ -23,11 +78,15 @@ export interface ActivitySample {
   locked: boolean;
   /** LYLA's own process: her windows never count as an app. */
   ownPid: number;
+  /** What is playing, when known. */
+  media?: NowPlaying[];
 }
 
 const MIN = 60_000;
 export const SWITCH_SETTLE_MS = 2 * MIN;
 export const LONG_STRETCH_MS = 45 * MIN;
+/** A pause longer than this makes a show or song count as new again. */
+export const MEDIA_GAP_MS = 5 * MIN;
 export const AWAY_MS = 10 * MIN;
 export const MIN_GAP_MS = 10 * MIN;
 export const CHAT_HOLD_MS = 5 * MIN;
@@ -55,6 +114,8 @@ export class ActivityTracker {
   private backAfter: number | null = null;
   private nextMusingAt: number | null = null;
   private seenErrors = new Set<string>();
+  /** Background media by app and title: when it started, when last heard, which remarks fired. */
+  private media = new Map<string, { m: NowPlaying; since: number; lastSeen: number; fired: 0 | 1 | 2 }>();
   private dayParts = new Set<string>();
 
   constructor(private readonly random: () => number = Math.random) {}
@@ -71,6 +132,7 @@ export class ActivityTracker {
     }
     if (s.idleMs >= AWAY_MS) this.awayStart ??= now - s.idleMs;
     const present = s.idleMs < PRESENT_MS;
+    this.trackMedia(s);
 
     if (present && this.awayStart !== null) {
       const away = now - this.awayStart;
@@ -133,9 +195,47 @@ export class ActivityTracker {
       }
     }
 
+    const playing = this.awayStart === null ? this.mediaDue(now) : null;
+    if (playing) {
+      const { m, key, long, min } = playing;
+      const where = this.app ? ` while the user is in ${this.app}` : '';
+      return {
+        ...make('background_media', `media:${key}:${long ? 'long' : 'new'}`, `${describeMedia(m)} has been playing in ${m.app} in the background for ${min} min${where}`, false),
+        about: { app: m.app, title: m.title || m.window || '' },
+      };
+    }
+
     if (present && now >= this.nextMusingAt) {
       this.nextMusingAt = this.musingFrom(now);
       return make('musing', '', '', false);
+    }
+    return null;
+  }
+
+  private trackMedia(s: ActivitySample): void {
+    for (const [key, e] of this.media) if (s.now - e.lastSeen > MEDIA_GAP_MS) this.media.delete(key);
+    for (const m of s.media ?? []) {
+      // Only time spent out of sight counts: a show you're watching in front needs no remark.
+      if (m.inFocus) continue;
+      const key = `${m.app}:${m.title || m.window || ''}`;
+      const e = this.media.get(key) ?? { m, since: s.now, lastSeen: s.now, fired: 0 };
+      e.m = m;
+      e.lastSeen = s.now;
+      this.media.set(key, e);
+    }
+  }
+
+  /** Once when something has played in the background for 2 min, once more at 45 min. */
+  private mediaDue(now: number): { m: NowPlaying; key: string; long: boolean; min: number } | null {
+    for (const [key, e] of this.media) {
+      const { m } = e;
+      if (e.lastSeen !== now) continue;
+      const age = now - e.since;
+      const long = e.fired < 2 && age >= LONG_STRETCH_MS;
+      if (long || (e.fired === 0 && age >= SWITCH_SETTLE_MS)) {
+        e.fired = long ? 2 : 1;
+        return { m, key, long, min: Math.round(age / MIN) };
+      }
     }
     return null;
   }

@@ -152,6 +152,7 @@ export class ProactiveEngine {
       if (!pick) return null;
       trigger = { ...trigger, topic: pick.topic, detail: pick.detail };
     }
+    if (trigger.about && this.deps.excluded(trigger.about.app, trigger.about.title)) return null;
     if ((trigger.app || trigger.title) && this.deps.excluded(trigger.app, trigger.title)) {
       // Never about an excluded app; other triggers go ahead without naming what's in front.
       return trigger.glance ? null : { ...trigger, app: null, title: null };

@@ -52,7 +52,7 @@ import type { PluginSource } from './plugins/store';
 import type { PluginConfigEntry, PluginInfo } from '../shared/types';
 import { ProactiveEngine } from './proactive';
 import { decideLocally } from './proactiveModel';
-import type { ActivitySample } from './proactiveRules';
+import { mediaContext, type ActivitySample, type NowPlaying } from './proactiveRules';
 import { completeText } from './consolidation';
 import { localDay, meteredLlm, meteredVision, summarizeUsage, type UsageDelta, type UsagePurpose, type UsageSummary } from './usage';
 
@@ -153,6 +153,8 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   private state: AssistantState = 'idle';
   private telemetry: SystemTelemetry | null = null;
   private abort: AbortController | null = null;
+  /** What was playing at the last activity sample. */
+  private playing: NowPlaying[] = [];
   private pendingConfirms = new Map<string, { resolve: (ok: boolean) => void; timer: ReturnType<typeof setTimeout> }>();
   private telemetryTimer: NodeJS.Timeout | null = null;
   private telemetryActive = true;
@@ -283,6 +285,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
 
   /** One activity sample from the companion's poll: what's in front, how long since input, quiet or not. */
   observeActivity(sample: ActivitySample & { quiet: boolean }): void {
+    this.playing = sample.media ?? [];
     this.proactive.observe(sample);
   }
 
@@ -911,6 +914,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       const volatile = [
         lastStep ? LAST_STEP_NOTE : '',
         memory.volatile,
+        mediaContext(this.playing.filter((m) => !this.screens.isExcluded(m.app, m.title))),
         visual
           ? `Latest visual context (what you saw ${describeAge(visual.ageMs)}):\n${formatVisualContextForPrompt(visual.context)}`
           : '',
