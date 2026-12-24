@@ -4,7 +4,7 @@
 
 You talk to it in natural language, by typing or out loud. It can check the machine, open apps, use your browser, search the web, remember things, look at your screens, and speak its replies.
 
-Demo: https://youtu.be/jm5UvJ7xr0Q
+Demo: https://youtu.be/vGrE1i8dQUA
 
 ## What it does
 
