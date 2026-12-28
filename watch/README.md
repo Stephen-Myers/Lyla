@@ -3,10 +3,45 @@
 The program for the Waveshare ESP32-S3-Touch-AMOLED-2.06. The design is in
 [docs/superpowers/specs/2026-12-27-lyla-watch-design.md](../docs/superpowers/specs/2026-12-27-lyla-watch-design.md).
 
-You need the Arduino IDE with the **esp32** board package, version **3.3.11**.
+You need the Arduino IDE installed. The watch is built with its own copy of the **esp32** package,
+version **3.3.11**, in `watch/.arduino`, so updating packages in the IDE doesn't affect it.
 
 | Command | What it does |
 |---|---|
-| `npm run watch:setup` | Fetches Waveshare's libraries (about 92 MB, once) |
+| `npm run watch:setup` | Fetches Waveshare's libraries and the ESP32 package (several GB on disk, once) |
 | `npm run watch:build` | Builds the program |
 | `npm run watch:flash -- --port COM3` | Builds it and puts it on the watch |
+| `npm run watch:flash -- --port COM3 --no-build` | Puts the last build on the watch |
+| `npm run watch:test` | Runs the logic tests on the PC (fetches the Zig compiler the first time; needs `uv`) |
+
+The first build takes about ten minutes, because it compiles the graphics library. Later ones take
+about half a minute, or a few minutes after adding a library. If the watch gets no COM port, try
+another USB cable, then hold BOOT while turning it on.
+
+## What it does now (stage 1)
+
+- Shows the time, date, battery, and an orb where Lyla's head will be.
+- Tap the orb and talk; tap again (or wait 5 s) to hear yourself; tap to stop.
+- The screen turns off after 15 s. Only the power button wakes it. On battery, the chip sleeps too.
+- On USB power the chip stays awake, so the serial connection keeps working.
+
+## Talking to it over USB
+
+```powershell
+./watch/tools/serial.ps1 -Port COM3 -Send "status" -WaitFor "^(ok|err)"
+```
+
+| Send | It does |
+|---|---|
+| `ping`, `info`, `status` | Answers with what is running |
+| `time 2026-12-27T17:00:00` | Sets the clock |
+| `touch` | Reports the next tap within 10 s |
+| `tone` | Plays a one-second note |
+| `record` | Records 3 s and reports how loud it was |
+| `wake-in 60` | Sets the clock's alarm 60 s ahead (10 to 3600) |
+| `flashcheck` | Tests storage above 16 MB, in space that is still unused |
+
+## Layout
+
+`src/core` is plain C++, tested on the PC. `src/board` wraps the hardware. `src/ui` draws the
+screens. `src/vendor` holds Waveshare's sound-chip driver, unchanged.

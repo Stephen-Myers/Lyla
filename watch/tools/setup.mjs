@@ -1,8 +1,10 @@
-// Fetches Waveshare's Arduino libraries at one pinned commit. Safe to run again.
+// Fetches Waveshare's Arduino libraries at one pinned commit, and the ESP32 package.
+// Safe to run again.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { arduino } from './arduino.mjs';
 
 const COMMIT = 'b69801e9f059a4ee1a7b7871e56bd6b99ebfe4fe';
 const REPO = 'https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-2.06.git';
@@ -26,3 +28,13 @@ const after = before
   .replace(/(#define LV_USE_DEMO_\w+\s+)\d/g, '$10');
 if (after !== before) writeFileSync(conf, after);
 console.log(`Waveshare libraries ready at ${COMMIT.slice(0, 7)}`);
+
+const CORE = 'esp32:esp32@3.3.11';
+const installed = JSON.parse(arduino(['core', 'list', '--json'], { capture: true })).platforms ?? [];
+if (!installed.some((p) => `${p.id}@${p.installed_version}` === CORE)) {
+  arduino(['core', 'update-index']);
+  arduino(['core', 'install', CORE]);
+  // About 4 GB of installers that are no longer needed.
+  rmSync(join(dir, '../.arduino/downloads'), { recursive: true, force: true });
+}
+console.log(`${CORE} ready`);

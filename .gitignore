@@ -39,4 +39,5 @@ Thumbs.db
 
 # Watch: fetched libraries and build output
 watch/.waveshare/
+watch/.arduino/
 watch/.build/
