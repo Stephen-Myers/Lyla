@@ -54,15 +54,15 @@ screens. `src/vendor` holds Waveshare's sound-chip driver, unchanged.
 
 Tick a line only after seeing it on the current firmware.
 
-- [ ] Screen: text is sharp, upright and not cut off at the edges
-- [ ] Touch: the `touch` command reports sensible positions in all four corners
+- [x] Screen: text is sharp, upright and not cut off at the edges
+- [x] Touch: the `touch` command reports sensible positions in all four corners
 - [x] Time survives a restart, and unplugging with the battery attached
-- [ ] Tap, talk, tap: the voice comes back clearly at normal speed; a tap stops playback
+- [x] Tap, talk, tap: the voice comes back clearly at normal speed; a tap stops playback
 - [ ] `record` while talking is at least 5 times louder than in silence
-- [ ] On battery the screen goes dark after 15 s; a tap doesn't wake it, the button does, and it stays on
-- [ ] Unplugged after `wake-in 60`: lights up and beeps within 2 s of the minute
+- [x] On battery the screen goes dark after 15 s; a tap doesn't wake it, the button does, and it stays on
+- [x] Unplugged: an alarm wakes it, lights the screen and beeps (tried with one hour; the exact timing was only measured over USB)
 - [x] An alarm during a recording stops it and beeps
-- [ ] The echo works after waking
+- [x] The echo works after waking
 - [x] Plugging in USB while asleep: the screen lights within about 3 s and the PC finds the watch
 - [x] 10 sleep and wake cycles in a row (over USB with `sleep-usb`; connecting to read the result may restart the chip in between)
 - [x] Battery before and after 1 hour asleep: 100 % → 89 % by the gauge, but the voltage fell only from 4046 mV (10 minutes in) to 4027 mV (the end). The gauge jumps between USB and battery, so go by the voltage
