@@ -16,7 +16,11 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "mock:emulator-ai": "vite-node --config vitest.config.ts plugins/emulator-ai/src/mock/cli.ts",
     "build:plugin:emulator-ai": "node plugins/emulator-ai/scripts/build.mjs",
-    "build:plugins": "node plugins/emulator-ai/scripts/build.mjs"
+    "build:plugins": "node plugins/emulator-ai/scripts/build.mjs",
+    "watch:setup": "node watch/tools/setup.mjs",
+    "watch:test": "node watch/tools/test.mjs",
+    "watch:build": "node watch/tools/build.mjs",
+    "watch:flash": "node watch/tools/build.mjs"
   },
   "author": "Stephen",
   "license": "UNLICENSED",

@@ -36,3 +36,7 @@ Thumbs.db
 *.exe
 *.blockmap
 .DS_Store
+
+# Watch: fetched libraries and build output
+watch/.waveshare/
+watch/.build/

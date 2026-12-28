@@ -1,0 +1,5 @@
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x7000
+app,      app,  factory, 0x10000,  0x600000
+userdata, data, spiffs,  0x610000, 0x400000
+head,     data, 0x40,    0xA10000, 0x15F0000
