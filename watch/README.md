@@ -65,4 +65,4 @@ Tick a line only after seeing it on the current firmware.
 - [ ] The echo works after waking
 - [x] Plugging in USB while asleep: the screen lights within about 3 s and the PC finds the watch
 - [ ] 10 sleep and wake cycles in a row
-- [ ] Battery before and after 1 hour asleep: __ % → __ %
+- [ ] Battery before and after 1 hour asleep: __ % → __ % (before the speaker chip was powered down: 100 % → 89 %, 4098 → 4015 mV)

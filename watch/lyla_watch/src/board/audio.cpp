@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <ESP_I2S.h>
+#include <Wire.h>
 #include <esp_heap_caps.h>
 
 #include <algorithm>
@@ -99,6 +100,22 @@ static bool codecBegin() {
          es8311_microphone_gain_set(codec, ES8311_MIC_GAIN_18DB) == ESP_OK;
 }
 
+/// Without its clock the speaker chip is silent but still draws power, so tell it to shut down.
+/// The values are Espressif's es8311_suspend (esp-adf); codecBegin resets the chip and undoes them.
+static bool codecSleep() {
+  static constexpr uint8_t kAnalogPower = 0x0D, kAllOff = 0xFA;
+  static constexpr uint8_t kOff[][2] = {{0x32, 0x00}, {0x17, 0x00}, {0x0E, 0xFF}, {0x12, 0x02},
+                                        {0x14, 0x00}, {kAnalogPower, kAllOff}, {0x15, 0x00}, {0x45, 0x01}};
+  for (const auto& setting : kOff) {
+    Wire.beginTransmission(ES8311_ADDRESS_0);
+    Wire.write(setting, 2);
+    if (Wire.endTransmission() != 0) return false;
+  }
+  Wire.beginTransmission(ES8311_ADDRESS_0);
+  Wire.write(kAnalogPower);
+  return Wire.endTransmission() == 0 && Wire.requestFrom(ES8311_ADDRESS_0, 1) == 1 && Wire.read() == kAllOff;
+}
+
 /// Starts whatever isn't running. The chips need the clock that I2S provides, so I2S goes first.
 static void startHardware() {
   if (!i2sRunning) {
@@ -189,14 +206,16 @@ void audioStop() {
   state = AudioState::Idle;
 }
 
-void audioSetAwake(bool awake) {
+bool audioSetAwake(bool awake) {
   if (awake) {
     startHardware();
-    return;
+    return speakerOk;
   }
-  if (audioState() != AudioState::Idle) return;
+  if (audioState() != AudioState::Idle) return false;
   if (microphoneOn) microphoneOffNow();
   while (taskBusy) delay(1);  // it may still be finishing its last block
+  const bool off = codecSleep();
   if (i2sRunning) i2s.end();
   i2sRunning = speakerOk = false;
+  return off;
 }

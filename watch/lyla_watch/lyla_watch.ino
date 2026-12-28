@@ -161,8 +161,10 @@ static void runCommand(const Command& c) {
                   parts.c_str());
   } else if (c.name == "drain") {
     const SleepStats s = sleepStats();
-    Serial.printf("ok drain longest=%lus battery=%d%%>%d%% voltage=%d>%dmV now=%dmV\n", s.longestSeconds,
-                  s.percentBefore, s.percentAfter, s.millivoltsBefore, s.millivoltsAfter, batteryRead().millivolts);
+    Serial.printf("ok drain longest=%lus battery=%d%%>%d%% voltage=%d>%dmV every10min=", s.longestSeconds,
+                  s.percentBefore, s.percentAfter, s.millivoltsBefore, s.millivoltsAfter);
+    for (int millivolts : s.every10Min) Serial.printf("%d,", millivolts);
+    Serial.printf(" now=%dmV speaker=%s\n", batteryRead().millivolts, s.speakerOff ? "off" : "on");
   } else if (c.name == "sleep-usb") {
     stopSound();
     Serial.println("ok sleep-usb");

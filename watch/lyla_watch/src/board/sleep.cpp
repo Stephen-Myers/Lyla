@@ -5,6 +5,8 @@
 #include <esp_sleep.h>
 #include <hal/usb_serial_jtag_ll.h>
 
+#include <algorithm>
+
 #include "audio.h"
 #include "battery.h"
 #include "pins.h"
@@ -15,8 +17,10 @@
 static RTC_NOINIT_ATTR struct {
   uint32_t check, times, milliseconds, longest;
   int percentBefore, percentAfter, millivoltsBefore, millivoltsAfter;
+  int every10Min[kSleepSamples];
+  bool speakerOff;
 } kept;
-static constexpr uint32_t kCheck = 0x5EE9C10D;
+static constexpr uint32_t kCheck = 0x5EE9C10E;  // change it whenever `kept` changes shape
 
 static constexpr uint64_t kUsbCheckUs = 3000000;
 
@@ -42,7 +46,7 @@ WakeCause sleepNow() {
   if (cause != WakeCause::Other) return cause;
 
   touchSetAwake(false);
-  audioSetAwake(false);
+  const bool speakerOff = audioSetAwake(false);
   // A PC that meets a sleeping chip gives up on it, even after it wakes. So stay unseen until awake.
   setUsbVisible(false);
 
@@ -58,7 +62,9 @@ WakeCause sleepNow() {
   const uint32_t began = millis();
   // No pin reports USB power, so a timer wakes the chip for a moment to ask the power chip.
   esp_sleep_enable_timer_wakeup(kUsbCheckUs);
-  bool slept = false, onlyTimer;
+  int samples[kSleepSamples] = {};
+  size_t sampleCount = 0;
+  bool slept = false, onlyTimer, plugged = false;
   do {
     onlyTimer = false;
     if (esp_light_sleep_start() == ESP_OK) {
@@ -66,10 +72,18 @@ WakeCause sleepNow() {
       onlyTimer = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
     }
     cause = activePin();
-  } while (onlyTimer && cause == WakeCause::Other && !batteryRead().usbPower);
+    if (onlyTimer && cause == WakeCause::Other) {
+      const BatteryInfo now = batteryRead();
+      plugged = now.usbPower;
+      if (!plugged && sampleCount < kSleepSamples && millis() - began >= (sampleCount + 1) * 600000) {
+        samples[sampleCount++] = now.millivolts;
+      }
+    }
+  } while (onlyTimer && cause == WakeCause::Other && !plugged);
   esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
   if (slept) {
     kept.times++;
+    kept.speakerOff = speakerOff;
     const uint32_t length = millis() - began;
     kept.milliseconds += length;
     if (length > kept.longest) {
@@ -79,6 +93,7 @@ WakeCause sleepNow() {
       kept.percentAfter = after.percent;
       kept.millivoltsBefore = before.millivolts;
       kept.millivoltsAfter = after.millivolts;
+      std::copy_n(samples, kSleepSamples, kept.every10Min);
     }
   }
   gpio_wakeup_disable(button);
@@ -99,6 +114,8 @@ void sleepAsIfJustPluggedIn() {
 
 SleepStats sleepStats() {
   if (kept.check != kCheck) return {};
-  return {kept.times,         kept.milliseconds / 1000, kept.longest / 1000,  kept.percentBefore,
-          kept.percentAfter, kept.millivoltsBefore,    kept.millivoltsAfter};
+  SleepStats stats = {kept.times,        kept.milliseconds / 1000, kept.longest / 1000,  kept.percentBefore,
+                      kept.percentAfter, kept.millivoltsBefore,    kept.millivoltsAfter, {}, kept.speakerOff};
+  std::copy_n(kept.every10Min, kSleepSamples, stats.every10Min);
+  return stats;
 }

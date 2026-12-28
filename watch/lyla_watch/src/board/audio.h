@@ -23,5 +23,6 @@ const int16_t* recorded(size_t& count);
 bool playStart(const int16_t* mono, size_t count);
 /// Stops recording or playing at once.
 void audioStop();
-/// Stops the sound hardware for sleep, and starts it again. Only while Idle.
-void audioSetAwake(bool awake);
+/// Powers the sound hardware down for sleep, and up again. Only while Idle. False if the speaker
+/// chip did not confirm it.
+bool audioSetAwake(bool awake);
