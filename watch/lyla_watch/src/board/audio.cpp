@@ -81,7 +81,7 @@ static void audioTask(void*) {
 }
 
 static bool codecBegin() {
-  es8311_handle_t codec = es8311_create(0, ES8311_ADDRESS_0);
+  static es8311_handle_t codec = es8311_create(0, ES8311_ADDRESS_0);
   if (!codec) return false;
   es8311_clock_config_t clock = {};
   clock.mclk_from_mclk_pin = true;
@@ -93,14 +93,19 @@ static bool codecBegin() {
          es8311_microphone_gain_set(codec, ES8311_MIC_GAIN_18DB) == ESP_OK;
 }
 
-bool audioBegin() {
-  pinMode(PIN_AMP, OUTPUT);
-  digitalWrite(PIN_AMP, LOW);
+/// The sound chips need the clock that I2S provides, so I2S goes first.
+static bool hardwareBegin() {
   i2s.setPins(PIN_I2S_BCLK, PIN_I2S_LRCK, PIN_I2S_OUT, PIN_I2S_IN, PIN_I2S_MCLK);
   if (!i2s.begin(I2S_MODE_STD, AUDIO_RATE, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO, I2S_STD_SLOT_BOTH)) {
     return false;
   }
-  if (!codecBegin() || !microphoneBegin()) return false;
+  return codecBegin() && microphoneBegin();
+}
+
+bool audioBegin() {
+  pinMode(PIN_AMP, OUTPUT);
+  digitalWrite(PIN_AMP, LOW);
+  if (!hardwareBegin()) return false;
   ready = xTaskCreatePinnedToCore(audioTask, "audio", 4096, nullptr, 5, nullptr, 0) == pdPASS;
   return ready;
 }
@@ -153,4 +158,20 @@ void audioStop() {
   std::lock_guard<std::mutex> hold(lock);
   digitalWrite(PIN_AMP, LOW);
   state = AudioState::Idle;
+}
+
+void audioSetAwake(bool awake) {
+  // Only stopped while Idle, when the audio task leaves I2S alone.
+  static bool stopped = false;
+  std::lock_guard<std::mutex> hold(lock);
+  if (!awake) {
+    if (!ready || state != AudioState::Idle) return;
+    microphoneSleep();
+    i2s.end();
+    ready = false;
+    stopped = true;
+  } else if (stopped) {
+    ready = hardwareBegin();
+    stopped = false;
+  }
 }

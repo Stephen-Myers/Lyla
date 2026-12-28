@@ -8,6 +8,7 @@
 #include "src/board/flash_check.h"
 #include "src/board/pins.h"
 #include "src/board/rtc.h"
+#include "src/board/sleep.h"
 #include "src/board/touch.h"
 #include "src/core/audio_math.h"
 #include "src/core/button.h"
@@ -107,6 +108,14 @@ static void refreshHome() {
   }
 }
 
+/// Sets the clock's alarm `arg` seconds ahead, 10 to 3600.
+static bool wakeIn(const std::string& arg) {
+  if (arg.empty() || arg.size() > 4 || arg.find_first_not_of("0123456789") != std::string::npos) return false;
+  const int seconds = std::stoi(arg);
+  WallTime now;
+  return seconds >= 10 && seconds <= 3600 && rtcRead(now) && rtcWakeAt(addSeconds(now, seconds));
+}
+
 static void runCommand(const Command& c) {
   if (c.name == "ping") {
     Serial.println("ok pong");
@@ -122,9 +131,10 @@ static void runCommand(const Command& c) {
   } else if (c.name == "status") {
     WallTime now{};
     const bool valid = rtcRead(now);
-    Serial.printf("ok status time=%s:%02d date=%s battery=%s usb=%d screen=%d parts=%s\n",
+    const SleepStats slept = sleepStats();
+    Serial.printf("ok status time=%s:%02d date=%s battery=%s usb=%d screen=%d sleeps=%lu slept=%lus parts=%s\n",
                   timeText(now, valid).c_str(), now.second, dateText(now, valid).c_str(),
-                  batteryText(battery.present, battery.percent, battery.charging).c_str(), battery.usbPower, screenOn,
+                  batteryText(battery.present, battery.percent, battery.charging).c_str(), battery.usbPower, screenOn, slept.times, slept.seconds,
                   parts.c_str());
   } else if (c.name == "i2c") {
     Serial.print("ok i2c");
@@ -138,6 +148,8 @@ static void runCommand(const Command& c) {
   } else if (c.name == "record") {
     recordReport = recordStart(AUDIO_RATE * 3);
     if (!recordReport) Serial.println("err record");
+  } else if (c.name == "wake-in") {
+    Serial.println(wakeIn(c.arg) ? "ok wake-in" : "err wake-in");
   } else if (c.name == "touch") {
     touchReportUntil = millis() + 10000;
     if (!touchReportUntil) touchReportUntil = 1;
@@ -188,6 +200,12 @@ void loop() {
     Serial.println("err touch");
   }
 
+  if (digitalRead(PIN_RTC_INT) == LOW) {
+    rtcClearWake();
+    power.wokeUp(now, false);
+    Serial.println("ok alarm");
+    playTone();
+  }
   followAudio();
   const bool busy = audioState() != AudioState::Idle;
   const bool released = powerButton.update(digitalRead(PIN_POWER_BUTTON) == HIGH, now);
@@ -203,5 +221,10 @@ void loop() {
     if (displayReady) displaySetOn(screenOn);
   }
   if (displayReady && screenOn) lv_timer_handler();
+  if (decision.sleepNow) {
+    // The loop above handles the alarm itself once awake.
+    const WakeCause cause = sleepNow();
+    if (cause != WakeCause::Clock) power.wokeUp(millis(), cause == WakeCause::Button);
+  }
   delay(5);
 }

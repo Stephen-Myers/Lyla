@@ -33,7 +33,8 @@ another USB cable, then hold BOOT while turning it on.
 
 | Send | It does |
 |---|---|
-| `ping`, `info`, `status` | Answers with what is running |
+| `ping`, `info`, `status` | Answers with what is running; `status` also counts sleep since power-on |
+| `i2c` | Lists the chips that answer on the internal bus |
 | `time 2026-12-27T17:00:00` | Sets the clock |
 | `touch` | Reports the next tap within 10 s |
 | `tone` | Plays a one-second note |

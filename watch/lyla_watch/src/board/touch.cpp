@@ -29,3 +29,12 @@ bool touchRead(int& x, int& y) {
   y = readY;
   return true;
 }
+
+void touchSetAwake(bool awake) {
+  if (awake) {
+    if (chip) touchBegin();  // only a reset wakes it
+  } else if (ready) {
+    chip->IIC_Write_Device_State(Touch::Device::TOUCH_POWER_MODE, Touch::Device_Mode::TOUCH_POWER_HIBERNATE);
+    ready = false;
+  }
+}

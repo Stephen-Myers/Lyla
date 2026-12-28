@@ -18,3 +18,5 @@ const int16_t* recorded(size_t& count);
 bool playStart(const int16_t* mono, size_t count);
 /// Stops recording or playing at once.
 void audioStop();
+/// Shuts the sound chips' clock down for sleep, and starts them again.
+void audioSetAwake(bool awake);
