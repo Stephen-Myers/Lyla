@@ -46,3 +46,19 @@ another USB cable, then hold BOOT while turning it on.
 
 `src/core` is plain C++, tested on the PC. `src/board` wraps the hardware. `src/ui` draws the
 screens. `src/vendor` holds Waveshare's sound-chip driver, unchanged.
+
+## Stage 1 checks on the watch
+
+Tick a line only after seeing it on the current firmware.
+
+- [ ] Screen: text is sharp, upright and not cut off at the edges
+- [ ] Touch: the `touch` command reports sensible positions in all four corners
+- [ ] Time survives a restart, and unplugging with the battery attached
+- [ ] Tap, talk, tap: the voice comes back clearly at normal speed; a tap stops playback
+- [ ] `record` while talking is at least 5 times louder than in silence
+- [ ] On battery the screen goes dark after 15 s; a tap doesn't wake it, the button does, and it stays on
+- [ ] Unplugged after `wake-in 60`: lights up and beeps within 2 s of the minute
+- [ ] An alarm during a recording stops it and beeps
+- [ ] The echo works after waking
+- [ ] 10 sleep and wake cycles in a row
+- [ ] Battery before and after 1 hour asleep: __ % → __ %

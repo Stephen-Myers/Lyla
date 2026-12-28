@@ -10,16 +10,20 @@
 #include "src/board/rtc.h"
 #include "src/board/sleep.h"
 #include "src/board/touch.h"
+#include "src/core/alarm_bell.h"
 #include "src/core/audio_math.h"
 #include "src/core/button.h"
 #include "src/core/clock_text.h"
 #include "src/core/command.h"
 #include "src/core/power_state.h"
+#include "src/core/touch_gate.h"
 #include "src/ui/home_screen.h"
 
 static PowerState power(0);
 static Button powerButton;
 static CommandReader commands;
+static AlarmBell bell;
+static TouchGate touchGate;
 static BatteryInfo battery = {false, false, true, -1};
 static std::string parts;  // the chips that started, for "status"
 static bool displayReady = false;
@@ -41,7 +45,7 @@ static void startPart(const char* name, bool ok) {
 static void readTouch(lv_indev_t*, lv_indev_data_t* data) {
   static bool down = false;
   int x, y;
-  const bool finger = touchRead(x, y);
+  const bool finger = touchGate.pass(touchRead(x, y));
   data->state = finger ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
   if (finger) {
     data->point.x = x;
@@ -70,10 +74,29 @@ static bool playTone() {
 /// Tap to record, tap to hear it, tap to stop.
 static void orbTapped() {
   switch (audioState()) {
-    case AudioState::Idle: echoing = recordStart(AUDIO_RATE * 5); break;
+    case AudioState::Idle:
+      echoing = recordStart(AUDIO_RATE * 5);
+      if (!echoing) homeSetOrb(OrbMood::Idle, "Microphone isn't working");
+      break;
     case AudioState::Recording: recordStop(); break;
     case AudioState::Playing: audioStop(); break;
   }
+}
+
+static void stopSound() {
+  echoing = recordReport = false;
+  audioStop();
+}
+
+static void setScreen(bool on) {
+  screenOn = on;
+  if (!displayReady) return;
+  if (!on) {
+    // Forget a finger that is still down, or it would count as a tap when the screen returns.
+    lv_indev_reset(nullptr, nullptr);
+    touchGate.close();
+  }
+  displaySetOn(on);
 }
 
 /// Follows the audio task: plays an echo when its recording ends and keeps the orb in step.
@@ -170,7 +193,9 @@ void setup() {
   startPart("touch", touchBegin());
   startPart("clock", rtcBegin());
   startPart("battery", batteryBegin());
-  startPart("audio", audioBegin());
+  audioBegin();
+  startPart("speaker", speakerReady());
+  startPart("microphone", microphoneReady());
 
   if (displayReady) {
     lv_indev_t* input = lv_indev_create();
@@ -200,31 +225,39 @@ void loop() {
     Serial.println("err touch");
   }
 
-  if (digitalRead(PIN_RTC_INT) == LOW) {
+  if (rtcWakeActive()) {
     rtcClearWake();
     power.wokeUp(now, false);
+    bell.fired(now);
     Serial.println("ok alarm");
-    playTone();
+  }
+  switch (bell.next(audioState() == AudioState::Idle, now)) {
+    case AlarmBell::Action::StopSound: stopSound(); break;
+    case AlarmBell::Action::Ring:
+      if (playTone()) bell.rang();
+      break;
+    case AlarmBell::Action::None: break;
   }
   followAudio();
+  audioPoll();
   const bool busy = audioState() != AudioState::Idle;
   const bool released = powerButton.update(digitalRead(PIN_POWER_BUTTON) == HIGH, now);
   const PowerDecision decision = power.update({now, touched, released, busy, battery.usbPower});
   touched = false;
   if (decision.screenOn != screenOn) {
-    screenOn = decision.screenOn;
     // Only the button turns the screen off mid-sound, and it means stop: no listening in the dark.
-    if (!screenOn && busy) {
-      echoing = recordReport = false;
-      audioStop();
-    }
-    if (displayReady) displaySetOn(screenOn);
+    if (!decision.screenOn) stopSound();
+    setScreen(decision.screenOn);
   }
   if (displayReady && screenOn) lv_timer_handler();
   if (decision.sleepNow) {
     // The loop above handles the alarm itself once awake.
     const WakeCause cause = sleepNow();
-    if (cause != WakeCause::Clock) power.wokeUp(millis(), cause == WakeCause::Button);
+    if (cause != WakeCause::Clock) {
+      setScreen(true);
+      // Waking takes a third of a second. Only a press still held now has a release left to ignore.
+      power.wokeUp(millis(), digitalRead(PIN_POWER_BUTTON) == HIGH);
+    }
   }
   delay(5);
 }

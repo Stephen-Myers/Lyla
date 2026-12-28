@@ -39,6 +39,9 @@ bool rtcWakeAt(const WallTime& t) {
   return true;
 }
 
+// Without a working clock chip the alarm could never be cleared, so it doesn't count.
+bool rtcWakeActive() { return ready && digitalRead(PIN_RTC_INT) == LOW; }
+
 void rtcClearWake() {
   if (!ready) return;
   chip.disableAlarm();

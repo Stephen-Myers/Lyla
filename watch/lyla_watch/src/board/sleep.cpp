@@ -6,6 +6,7 @@
 
 #include "audio.h"
 #include "pins.h"
+#include "rtc.h"
 #include "touch.h"
 
 // Kept through a restart, but random after power-on, so `check` marks it as ours.
@@ -15,7 +16,7 @@ static RTC_NOINIT_ATTR struct {
 static constexpr uint32_t kCheck = 0x5EE9C10C;
 
 static WakeCause activePin() {
-  if (digitalRead(PIN_RTC_INT) == LOW) return WakeCause::Clock;
+  if (rtcWakeActive()) return WakeCause::Clock;
   if (digitalRead(PIN_POWER_BUTTON) == HIGH) return WakeCause::Button;
   return WakeCause::Other;
 }
@@ -31,7 +32,8 @@ WakeCause sleepNow() {
   const auto button = static_cast<gpio_num_t>(PIN_POWER_BUTTON);
   const auto clock = static_cast<gpio_num_t>(PIN_RTC_INT);
   gpio_wakeup_enable(button, GPIO_INTR_HIGH_LEVEL);
-  gpio_wakeup_enable(clock, GPIO_INTR_LOW_LEVEL);
+  // Already low here means a broken clock chip; waking on it would never let the watch sleep.
+  if (digitalRead(PIN_RTC_INT) == HIGH) gpio_wakeup_enable(clock, GPIO_INTR_LOW_LEVEL);
   esp_sleep_enable_gpio_wakeup();
   if (kept.check != kCheck) kept = {kCheck, 0, 0};
   const uint32_t began = millis();

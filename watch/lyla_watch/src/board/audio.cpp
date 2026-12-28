@@ -5,6 +5,7 @@
 #include <esp_heap_caps.h>
 
 #include <algorithm>
+#include <atomic>
 #include <mutex>
 
 #include "../core/audio_math.h"
@@ -13,11 +14,15 @@
 #include "pins.h"
 
 static constexpr size_t kBlock = AUDIO_RATE / 50;  // 20 ms
-static constexpr int kStaleBlocks = 5;             // sound the driver buffered before recording began
+static constexpr int kStaleBlocks = 8;             // sound buffered before recording began, and the microphone settling
 static constexpr int kDrainBlocks = 6;             // silence that pushes the last words out
 
 static I2SClass i2s;
-static bool ready = false;
+static std::atomic<bool> taskBusy{false};  // the audio task may be using I2S
+
+// Main loop only.
+static bool taskRunning = false, i2sRunning = false;
+static bool speakerOk = false, microphoneOk = false, microphoneOn = false;
 
 // Shared with the audio task; hold `lock` to touch any of it.
 static std::mutex lock;
@@ -72,11 +77,12 @@ static void playBlock() {
 
 static void audioTask(void*) {
   for (;;) {
-    switch (audioState()) {
-      case AudioState::Recording: recordBlock(); break;
-      case AudioState::Playing: playBlock(); break;
-      case AudioState::Idle: vTaskDelay(pdMS_TO_TICKS(10)); break;
-    }
+    taskBusy = true;  // before reading the state, so stopHardware can trust it
+    const AudioState now = audioState();
+    if (now == AudioState::Recording) recordBlock();
+    if (now == AudioState::Playing) playBlock();
+    taskBusy = false;
+    if (now == AudioState::Idle) vTaskDelay(pdMS_TO_TICKS(10));
   }
 }
 
@@ -93,21 +99,42 @@ static bool codecBegin() {
          es8311_microphone_gain_set(codec, ES8311_MIC_GAIN_18DB) == ESP_OK;
 }
 
-/// The sound chips need the clock that I2S provides, so I2S goes first.
-static bool hardwareBegin() {
-  i2s.setPins(PIN_I2S_BCLK, PIN_I2S_LRCK, PIN_I2S_OUT, PIN_I2S_IN, PIN_I2S_MCLK);
-  if (!i2s.begin(I2S_MODE_STD, AUDIO_RATE, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO, I2S_STD_SLOT_BOTH)) {
-    return false;
+/// Starts whatever isn't running. The chips need the clock that I2S provides, so I2S goes first.
+static void startHardware() {
+  if (!i2sRunning) {
+    i2s.setPins(PIN_I2S_BCLK, PIN_I2S_LRCK, PIN_I2S_OUT, PIN_I2S_IN, PIN_I2S_MCLK);
+    i2sRunning = i2s.begin(I2S_MODE_STD, AUDIO_RATE, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO, I2S_STD_SLOT_BOTH);
   }
-  return codecBegin() && microphoneBegin();
+  if (i2sRunning && !speakerOk) speakerOk = codecBegin();
 }
 
-bool audioBegin() {
+/// The microphone runs only while recording.
+static bool microphoneOnNow() {
+  startHardware();
+  microphoneOk = microphoneOn = i2sRunning && microphoneBegin();
+  return microphoneOn;
+}
+
+static void microphoneOffNow() {
+  microphoneSleep();
+  microphoneOn = false;
+}
+
+void audioBegin() {
   pinMode(PIN_AMP, OUTPUT);
   digitalWrite(PIN_AMP, LOW);
-  if (!hardwareBegin()) return false;
-  ready = xTaskCreatePinnedToCore(audioTask, "audio", 4096, nullptr, 5, nullptr, 0) == pdPASS;
-  return ready;
+  startHardware();
+  microphoneOnNow();  // to find out whether it works
+  microphoneOffNow();
+  taskRunning = xTaskCreatePinnedToCore(audioTask, "audio", 4096, nullptr, 5, nullptr, 0) == pdPASS;
+}
+
+bool speakerReady() { return taskRunning && speakerOk; }
+
+bool microphoneReady() { return taskRunning && microphoneOk; }
+
+void audioPoll() {
+  if (microphoneOn && audioState() != AudioState::Recording) microphoneOffNow();
 }
 
 AudioState audioState() {
@@ -116,8 +143,8 @@ AudioState audioState() {
 }
 
 bool recordStart(size_t maxSamples) {
+  if (!taskRunning || !maxSamples || audioState() != AudioState::Idle || !microphoneOnNow()) return false;
   std::lock_guard<std::mutex> hold(lock);
-  if (!ready || state != AudioState::Idle || !maxSamples) return false;
   if (maxSamples > recordingCapacity) {
     heap_caps_free(recording);
     recording = static_cast<int16_t*>(heap_caps_malloc(maxSamples * sizeof(int16_t), MALLOC_CAP_SPIRAM));
@@ -143,8 +170,10 @@ const int16_t* recorded(size_t& count) {
 }
 
 bool playStart(const int16_t* mono, size_t count) {
+  if (!taskRunning || !mono || !count || audioState() != AudioState::Idle) return false;
+  startHardware();  // tries again if the speaker failed earlier
+  if (!speakerOk) return false;
   std::lock_guard<std::mutex> hold(lock);
-  if (!ready || state != AudioState::Idle || !mono || !count) return false;
   playing = mono;
   playingCount = count;
   playingAt = 0;
@@ -161,17 +190,13 @@ void audioStop() {
 }
 
 void audioSetAwake(bool awake) {
-  // Only stopped while Idle, when the audio task leaves I2S alone.
-  static bool stopped = false;
-  std::lock_guard<std::mutex> hold(lock);
-  if (!awake) {
-    if (!ready || state != AudioState::Idle) return;
-    microphoneSleep();
-    i2s.end();
-    ready = false;
-    stopped = true;
-  } else if (stopped) {
-    ready = hardwareBegin();
-    stopped = false;
+  if (awake) {
+    startHardware();
+    return;
   }
+  if (audioState() != AudioState::Idle) return;
+  if (microphoneOn) microphoneOffNow();
+  while (taskBusy) delay(1);  // it may still be finishing its last block
+  if (i2sRunning) i2s.end();
+  i2sRunning = speakerOk = false;
 }

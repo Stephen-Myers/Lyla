@@ -7,4 +7,6 @@ bool rtcRead(WallTime& out);
 bool rtcSet(const WallTime& t);
 /// Pulls the clock's interrupt pin low at that time.
 bool rtcWakeAt(const WallTime& t);
+/// The clock's alarm went off and hasn't been cleared.
+bool rtcWakeActive();
 void rtcClearWake();

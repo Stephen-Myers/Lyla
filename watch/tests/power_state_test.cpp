@@ -85,9 +85,18 @@ static void wake_press_is_forgotten_after_2s() {
   CHECK(!s.update(release(52000)).screenOn);
 }
 
+static void wake_press_survives_counter_wrap() {
+  const uint32_t woke = 0xFFFFFC00u;
+  PowerState s(0);
+  s.update(onBattery(idle(15000)));
+  s.wokeUp(woke, true);
+  CHECK(s.update(release(woke + 100u)).screenOn);
+}
+
 static void survives_counter_wrap() {
   const uint32_t start = 0xFFFFF000u;
   PowerState s(start);
+  CHECK(s.update(idle(start + 100u)).screenOn);  // before the wrap, where adding first goes wrong
   CHECK(s.update(idle(start + 14999u)).screenOn);
   CHECK(!s.update(idle(start + 15000u)).screenOn);
 }
@@ -103,6 +112,7 @@ int main() {
   wake_press_is_not_a_second_press();
   alarm_wake_keeps_first_press();
   wake_press_is_forgotten_after_2s();
+  wake_press_survives_counter_wrap();
   survives_counter_wrap();
   return failures != 0;
 }
