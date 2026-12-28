@@ -2,12 +2,14 @@
 #include <Wire.h>
 #include <lvgl.h>
 
+#include "src/board/audio.h"
 #include "src/board/battery.h"
 #include "src/board/display.h"
 #include "src/board/flash_check.h"
 #include "src/board/pins.h"
 #include "src/board/rtc.h"
 #include "src/board/touch.h"
+#include "src/core/audio_math.h"
 #include "src/core/button.h"
 #include "src/core/clock_text.h"
 #include "src/core/command.h"
@@ -22,6 +24,9 @@ static std::string parts;  // the chips that started, for "status"
 static bool displayReady = false;
 static bool screenOn = true;
 static bool touched = false;
+static AudioState lastAudio = AudioState::Idle;
+static bool echoing = false;        // the orb's recording plays back when it ends
+static bool recordReport = false;   // "record" command: report when it ends
 static uint32_t touchReportUntil = 0;  // "touch" command: report the next tap until then
 
 static void startPart(const char* name, bool ok) {
@@ -47,6 +52,49 @@ static void readTouch(lv_indev_t*, lv_indev_data_t* data) {
     }
   }
   down = finger;
+}
+
+/// One second of 440 Hz.
+static bool playTone() {
+  constexpr size_t kCount = AUDIO_RATE;
+  static int16_t* tone = nullptr;
+  if (!tone) {
+    tone = static_cast<int16_t*>(ps_malloc(kCount * sizeof(int16_t)));
+    if (!tone) return false;
+    sine(tone, kCount, 440, 0.5f, AUDIO_RATE);
+  }
+  return playStart(tone, kCount);
+}
+
+/// Tap to record, tap to hear it, tap to stop.
+static void orbTapped() {
+  switch (audioState()) {
+    case AudioState::Idle: echoing = recordStart(AUDIO_RATE * 5); break;
+    case AudioState::Recording: recordStop(); break;
+    case AudioState::Playing: audioStop(); break;
+  }
+}
+
+/// Follows the audio task: plays an echo when its recording ends and keeps the orb in step.
+static void followAudio() {
+  const AudioState state = audioState();
+  if (state == lastAudio) return;
+  const bool recordingEnded = lastAudio == AudioState::Recording;
+  lastAudio = state;
+  if (recordingEnded) {
+    size_t count;
+    const int16_t* sound = recorded(count);
+    if (recordReport) Serial.printf("ok record samples=%u loudness=%.4f\n", count, loudness(sound, count));
+    recordReport = false;
+    if (echoing && playStart(sound, count)) lastAudio = AudioState::Playing;
+    echoing = false;
+  }
+  if (!displayReady) return;
+  switch (lastAudio) {
+    case AudioState::Idle: homeSetOrb(OrbMood::Idle, "Tap and talk"); break;
+    case AudioState::Recording: homeSetOrb(OrbMood::Listening, "Listening"); break;
+    case AudioState::Playing: homeSetOrb(OrbMood::Speaking, "Speaking"); break;
+  }
 }
 
 static void refreshHome() {
@@ -78,6 +126,18 @@ static void runCommand(const Command& c) {
                   timeText(now, valid).c_str(), now.second, dateText(now, valid).c_str(),
                   batteryText(battery.present, battery.percent, battery.charging).c_str(), battery.usbPower, screenOn,
                   parts.c_str());
+  } else if (c.name == "i2c") {
+    Serial.print("ok i2c");
+    for (int address = 8; address < 120; address++) {
+      Wire.beginTransmission(address);
+      if (Wire.endTransmission() == 0) Serial.printf(" %02x", address);
+    }
+    Serial.println();
+  } else if (c.name == "tone") {
+    Serial.println(playTone() ? "ok tone" : "err tone");
+  } else if (c.name == "record") {
+    recordReport = recordStart(AUDIO_RATE * 3);
+    if (!recordReport) Serial.println("err record");
   } else if (c.name == "touch") {
     touchReportUntil = millis() + 10000;
     if (!touchReportUntil) touchReportUntil = 1;
@@ -98,12 +158,14 @@ void setup() {
   startPart("touch", touchBegin());
   startPart("clock", rtcBegin());
   startPart("battery", batteryBegin());
+  startPart("audio", audioBegin());
 
   if (displayReady) {
     lv_indev_t* input = lv_indev_create();
     lv_indev_set_type(input, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(input, readTouch);
-    homeBegin([] {});
+    homeBegin(orbTapped);
+    homeSetOrb(OrbMood::Idle, "Tap and talk");
   }
   refreshHome();
   power = PowerState(millis());
@@ -126,11 +188,18 @@ void loop() {
     Serial.println("err touch");
   }
 
+  followAudio();
+  const bool busy = audioState() != AudioState::Idle;
   const bool released = powerButton.update(digitalRead(PIN_POWER_BUTTON) == HIGH, now);
-  const PowerDecision decision = power.update({now, touched, released, false, battery.usbPower});
+  const PowerDecision decision = power.update({now, touched, released, busy, battery.usbPower});
   touched = false;
   if (decision.screenOn != screenOn) {
     screenOn = decision.screenOn;
+    // Only the button turns the screen off mid-sound, and it means stop: no listening in the dark.
+    if (!screenOn && busy) {
+      echoing = recordReport = false;
+      audioStop();
+    }
     if (displayReady) displaySetOn(screenOn);
   }
   if (displayReady && screenOn) lv_timer_handler();
