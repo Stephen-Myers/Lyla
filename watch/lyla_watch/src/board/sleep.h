@@ -8,6 +8,9 @@ enum class WakeCause { Button, Clock, Other };
 /// without sleeping, when either is already active. The screen must be off.
 WakeCause sleepNow();
 
+/// Acts out plugging the cable in while asleep: drops off USB, comes back, and sleeps at once.
+void sleepAsIfJustPluggedIn();
+
 struct SleepStats {
   uint32_t times, seconds;
 };

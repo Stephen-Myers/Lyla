@@ -159,6 +159,15 @@ static void runCommand(const Command& c) {
                   timeText(now, valid).c_str(), now.second, dateText(now, valid).c_str(),
                   batteryText(battery.present, battery.percent, battery.charging).c_str(), battery.usbPower, screenOn, slept.times, slept.seconds,
                   parts.c_str());
+  } else if (c.name == "sleep-usb") {
+    stopSound();
+    Serial.println("ok sleep-usb");
+    Serial.flush();
+    delay(100);
+    setScreen(false);
+    sleepAsIfJustPluggedIn();
+    power.wokeUp(millis(), false);
+    setScreen(true);
   } else if (c.name == "i2c") {
     Serial.print("ok i2c");
     for (int address = 8; address < 120; address++) {
