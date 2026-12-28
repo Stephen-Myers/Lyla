@@ -5,6 +5,7 @@
 #include <esp_sleep.h>
 
 #include "audio.h"
+#include "battery.h"
 #include "pins.h"
 #include "rtc.h"
 #include "touch.h"
@@ -14,6 +15,8 @@ static RTC_NOINIT_ATTR struct {
   uint32_t check, times, milliseconds;
 } kept;
 static constexpr uint32_t kCheck = 0x5EE9C10C;
+
+static constexpr uint64_t kUsbCheckUs = 3000000;
 
 static WakeCause activePin() {
   if (rtcWakeActive()) return WakeCause::Clock;
@@ -37,11 +40,22 @@ WakeCause sleepNow() {
   esp_sleep_enable_gpio_wakeup();
   if (kept.check != kCheck) kept = {kCheck, 0, 0};
   const uint32_t began = millis();
-  if (esp_light_sleep_start() == ESP_OK) {
+  // No pin reports USB power, so a timer wakes the chip for a moment to ask the power chip.
+  esp_sleep_enable_timer_wakeup(kUsbCheckUs);
+  bool slept = false, onlyTimer;
+  do {
+    onlyTimer = false;
+    if (esp_light_sleep_start() == ESP_OK) {
+      slept = true;
+      onlyTimer = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
+    }
+    cause = activePin();
+  } while (onlyTimer && cause == WakeCause::Other && !batteryRead().usbPower);
+  esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
+  if (slept) {
     kept.times++;
     kept.milliseconds += millis() - began;
   }
-  cause = activePin();
   gpio_wakeup_disable(button);
   gpio_wakeup_disable(clock);
 

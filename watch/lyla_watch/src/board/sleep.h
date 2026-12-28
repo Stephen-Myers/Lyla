@@ -3,7 +3,8 @@
 
 enum class WakeCause { Button, Clock, Other };
 
-/// Light sleep until the power button is pressed or the clock's alarm goes off. Returns at once,
+/// Light sleep until the power button is pressed, the clock's alarm goes off, or USB is plugged in
+/// (noticed within 3 s; a sleeping chip can't answer the PC). Returns at once,
 /// without sleeping, when either is already active. The screen must be off.
 WakeCause sleepNow();
 

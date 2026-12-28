@@ -22,7 +22,8 @@ another USB cable, then hold BOOT while turning it on.
 
 - Shows the time, date, battery, and an orb where Lyla's head will be.
 - Tap the orb and talk; tap again (or wait 5 s) to hear yourself; tap to stop.
-- The screen turns off after 15 s. Only the power button wakes it. On battery, the chip sleeps too.
+- The screen turns off after 15 s. The power button or an alarm wakes it. On battery, the chip
+  sleeps too, and plugging in USB also wakes it within about 3 s.
 - On USB power the chip stays awake, so the serial connection keeps working.
 
 ## Talking to it over USB
@@ -60,5 +61,6 @@ Tick a line only after seeing it on the current firmware.
 - [ ] Unplugged after `wake-in 60`: lights up and beeps within 2 s of the minute
 - [ ] An alarm during a recording stops it and beeps
 - [ ] The echo works after waking
+- [ ] Plugging in USB while asleep: the screen lights within about 3 s and the PC finds the watch
 - [ ] 10 sleep and wake cycles in a row
 - [ ] Battery before and after 1 hour asleep: __ % → __ %
