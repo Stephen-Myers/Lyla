@@ -21,7 +21,8 @@ bool batteryBegin() {
 
 BatteryInfo batteryRead() {
   // Without the power chip, assume USB: the watch then never sleeps by mistake.
-  if (!ready) return {false, false, true, -1};
+  if (!ready) return {false, false, true, -1, 0};
   const bool present = chip.isBatteryConnect();
-  return {present, present && chip.isCharging(), chip.isVbusIn(), present ? chip.getBatteryPercent() : -1};
+  return {present, present && chip.isCharging(), chip.isVbusIn(), present ? chip.getBatteryPercent() : -1,
+          present ? chip.getBattVoltage() : 0};
 }

@@ -13,9 +13,10 @@
 
 // Kept through a restart, but random after power-on, so `check` marks it as ours.
 static RTC_NOINIT_ATTR struct {
-  uint32_t check, times, milliseconds;
+  uint32_t check, times, milliseconds, longest;
+  int percentBefore, percentAfter, millivoltsBefore, millivoltsAfter;
 } kept;
-static constexpr uint32_t kCheck = 0x5EE9C10C;
+static constexpr uint32_t kCheck = 0x5EE9C10D;
 
 static constexpr uint64_t kUsbCheckUs = 3000000;
 
@@ -52,7 +53,8 @@ WakeCause sleepNow() {
   // Already low here means a broken clock chip; waking on it would never let the watch sleep.
   if (digitalRead(PIN_RTC_INT) == HIGH) gpio_wakeup_enable(clock, GPIO_INTR_LOW_LEVEL);
   esp_sleep_enable_gpio_wakeup();
-  if (kept.check != kCheck) kept = {kCheck, 0, 0};
+  if (kept.check != kCheck) kept = {kCheck};
+  const BatteryInfo before = batteryRead();
   const uint32_t began = millis();
   // No pin reports USB power, so a timer wakes the chip for a moment to ask the power chip.
   esp_sleep_enable_timer_wakeup(kUsbCheckUs);
@@ -68,7 +70,16 @@ WakeCause sleepNow() {
   esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
   if (slept) {
     kept.times++;
-    kept.milliseconds += millis() - began;
+    const uint32_t length = millis() - began;
+    kept.milliseconds += length;
+    if (length > kept.longest) {
+      const BatteryInfo after = batteryRead();
+      kept.longest = length;
+      kept.percentBefore = before.percent;
+      kept.percentAfter = after.percent;
+      kept.millivoltsBefore = before.millivolts;
+      kept.millivoltsAfter = after.millivolts;
+    }
   }
   gpio_wakeup_disable(button);
   gpio_wakeup_disable(clock);
@@ -87,6 +98,7 @@ void sleepAsIfJustPluggedIn() {
 }
 
 SleepStats sleepStats() {
-  if (kept.check != kCheck) return {0, 0};
-  return {kept.times, kept.milliseconds / 1000};
+  if (kept.check != kCheck) return {};
+  return {kept.times,         kept.milliseconds / 1000, kept.longest / 1000,  kept.percentBefore,
+          kept.percentAfter, kept.millivoltsBefore,    kept.millivoltsAfter};
 }

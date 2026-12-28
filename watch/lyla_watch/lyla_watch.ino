@@ -159,6 +159,10 @@ static void runCommand(const Command& c) {
                   timeText(now, valid).c_str(), now.second, dateText(now, valid).c_str(),
                   batteryText(battery.present, battery.percent, battery.charging).c_str(), battery.usbPower, screenOn, slept.times, slept.seconds,
                   parts.c_str());
+  } else if (c.name == "drain") {
+    const SleepStats s = sleepStats();
+    Serial.printf("ok drain longest=%lus battery=%d%%>%d%% voltage=%d>%dmV now=%dmV\n", s.longestSeconds,
+                  s.percentBefore, s.percentAfter, s.millivoltsBefore, s.millivoltsAfter, batteryRead().millivolts);
   } else if (c.name == "sleep-usb") {
     stopSound();
     Serial.println("ok sleep-usb");

@@ -35,6 +35,7 @@ another USB cable, then hold BOOT while turning it on.
 | Send | It does |
 |---|---|
 | `ping`, `info`, `status` | Answers with what is running; `status` also counts sleep since power-on |
+| `drain` | The longest sleep since power-on, with the battery before and after it |
 | `sleep-usb` | Acts out plugging the cable in while asleep; the PC should find the watch again within about 10 s |
 | `i2c` | Lists the chips that answer on the internal bus |
 | `time 2026-12-27T17:00:00` | Sets the clock |
@@ -62,6 +63,6 @@ Tick a line only after seeing it on the current firmware.
 - [ ] Unplugged after `wake-in 60`: lights up and beeps within 2 s of the minute
 - [ ] An alarm during a recording stops it and beeps
 - [ ] The echo works after waking
-- [ ] Plugging in USB while asleep: the screen lights within about 3 s and the PC finds the watch
+- [x] Plugging in USB while asleep: the screen lights within about 3 s and the PC finds the watch
 - [ ] 10 sleep and wake cycles in a row
 - [ ] Battery before and after 1 hour asleep: __ % → __ %

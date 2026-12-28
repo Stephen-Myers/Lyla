@@ -13,6 +13,9 @@ void sleepAsIfJustPluggedIn();
 
 struct SleepStats {
   uint32_t times, seconds;
+  // The longest sleep, with the battery just before and after it.
+  uint32_t longestSeconds;
+  int percentBefore, percentAfter, millivoltsBefore, millivoltsAfter;
 };
 /// Sleep since power-on. Survives the restart that connecting USB causes.
 SleepStats sleepStats();
