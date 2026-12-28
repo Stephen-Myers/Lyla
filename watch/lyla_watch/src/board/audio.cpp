@@ -44,6 +44,8 @@ static void recordBlock() {
   }
   const size_t frames = bytes / 4;
   stereoToMono(stereo, frames, mono);
+  static LowCut lowCut;  // the skipped blocks below give it time to settle
+  lowCut.run(mono, frames);
 
   std::lock_guard<std::mutex> hold(lock);
   if (state != AudioState::Recording) return;
