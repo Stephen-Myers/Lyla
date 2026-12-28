@@ -58,7 +58,7 @@ Tick a line only after seeing it on the current firmware.
 - [x] Touch: the `touch` command reports sensible positions in all four corners
 - [x] Time survives a restart, and unplugging with the battery attached
 - [x] Tap, talk, tap: the voice comes back clearly at normal speed; a tap stops playback
-- [ ] `record` while talking is at least 5 times louder than in silence
+- [x] `record` while talking is at least 5 times louder than in silence (0.0005 quiet, 0.0067 to 0.0092 talking)
 - [x] On battery the screen goes dark after 15 s; a tap doesn't wake it, the button does, and it stays on
 - [x] Unplugged: an alarm wakes it, lights the screen and beeps (tried with one hour; the exact timing was only measured over USB)
 - [x] An alarm during a recording stops it and beeps
