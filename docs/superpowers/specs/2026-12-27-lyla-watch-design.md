@@ -68,6 +68,14 @@ What you asked for:
 
 **Head.** Idle movement, blinking, mouth shapes, and the desktop's five moods: happy, sad, angry, surprised, relaxed. A PC script renders them from the `.vrm`. Until there is a model file, a simple placeholder orb is shown, as on the desktop.
 
+Decided for stage 2 (2026-12-28):
+
+- **Framing: head and shoulders.** You picked it over a face close-up and an upper-body view.
+- **Movement in layers (my pick).** A 4-second loop of swaying and breathing, with separate eye and mouth pictures placed on top. Whole-picture film was the alternative: simpler, but only about a minute fits, and every mix of mood, mouth and position needs its own picture.
+- **Exact pictures, not JPEG (my pick).** 16-bit colour, deflate-compressed: about 28 KB each for the stand-in, the same as JPEG, with no visible seams between layers and an unpacker already in the chip.
+- **Stand-in model.** pixiv's `VRM1_Constraint_Twist_Sample` until your `.vrm` is available. Models and image packs are never committed.
+- **Softer light than the desktop (my call),** so skin and white clothes don't wash out on this screen.
+
 **Apps.**
 
 | App | What Lyla can do in it |
