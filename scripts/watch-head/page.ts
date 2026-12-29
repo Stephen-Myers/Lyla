@@ -192,18 +192,15 @@ async function run(job: Job): Promise<string> {
       draw(pose, { ...NEUTRAL, mouth: 3 }),
     );
     const eyes = faces.flatMap((mood) => [0, 1, 2].map((lid) => changedArea(base, draw(pose, { mood, lid, mouth: 0 }), SIZE, 0, split)));
-    const mouths = moods
-      ? faces.flatMap((mood) => [0, 1, 2, 3].map((mouth) => changedArea(base, draw(pose, { mood, lid: 0, mouth }), SIZE, split, SIZE.h)))
-      : [];
+    const mouths = faces.flatMap((mood) => [0, 1, 2, 3].map((mouth) => changedArea(base, draw(pose, { mood, lid: 0, mouth }), SIZE, split, SIZE.h)));
     const body: Body = { base: { x: 0, y: 0, ...SIZE, pixels: base }, eyes, mouths };
 
     // The layers must add up to what drawing her directly gives.
     if (index % 10 === 0) {
       for (const mood of faces) {
         for (const [lid, mouth] of [[0, 0], [1, 2], [2, 3]] as const) {
-          const shape = moods ? mouth : 0;
-          const want = draw(pose, { mood, lid, mouth: shape });
-          const got = layered(body.base, eyes[mood * 3 + lid]!, ...(moods ? [mouths[mood * 4 + shape]!] : []));
+          const want = draw(pose, { mood, lid, mouth });
+          const got = layered(body.base, eyes[mood * 3 + lid]!, mouths[mood * 4 + mouth]!);
           const wrong = want.reduce((n, v, i) => n + (v === got[i] ? 0 : 1), 0) / want.length;
           worst = Math.max(worst, wrong);
           if (wrong > 0.005) throw new Error(`The layers don't line up for picture ${index}, ${MOODS[mood]}: ${(wrong * 100).toFixed(1)}% is wrong`);
