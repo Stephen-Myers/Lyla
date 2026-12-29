@@ -4,7 +4,12 @@
 
 int main() {
   WallTime t{2026, 12, 27, 9, 5, 0};
-  CHECK(timeText(t, true) == "09:05");
+  CHECK(timeText(t, true) == "9:05 AM");
+  CHECK(timeText({2026, 12, 27, 0, 0, 0}, true) == "12:00 AM");
+  CHECK(timeText({2026, 12, 27, 11, 59, 0}, true) == "11:59 AM");
+  CHECK(timeText({2026, 12, 27, 12, 0, 0}, true) == "12:00 PM");
+  CHECK(timeText({2026, 12, 27, 13, 7, 0}, true) == "1:07 PM");
+  CHECK(timeText({2026, 12, 27, 23, 59, 0}, true) == "11:59 PM");
   CHECK(timeText(t, false) == "--:--");
   CHECK(dateText(t, true) == "Sun 27 Dec");
   CHECK(dateText({2028, 2, 29, 0, 0, 0}, true) == "Tue 29 Feb");

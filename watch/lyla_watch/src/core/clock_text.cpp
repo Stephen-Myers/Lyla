@@ -19,7 +19,7 @@ static int weekday(int year, int month, int day) {
 std::string timeText(const WallTime& t, bool valid) {
   if (!valid) return "--:--";
   char text[32];
-  std::snprintf(text, sizeof text, "%02d:%02d", t.hour, t.minute);
+  std::snprintf(text, sizeof text, "%d:%02d %s", t.hour % 12 ? t.hour % 12 : 12, t.minute, t.hour < 12 ? "AM" : "PM");
   return text;
 }
 

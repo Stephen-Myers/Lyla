@@ -193,8 +193,8 @@ static void runCommand(const Command& c) {
     WallTime now{};
     const bool valid = rtcRead(now);
     const SleepStats slept = sleepStats();
-    Serial.printf("ok status time=%s:%02d date=%s battery=%s usb=%d screen=%d sleeps=%lu slept=%lus parts=%s\n",
-                  timeText(now, valid).c_str(), now.second, dateText(now, valid).c_str(),
+    Serial.printf("ok status time=%02d:%02d:%02d date=%s battery=%s usb=%d screen=%d sleeps=%lu slept=%lus parts=%s\n",
+                  now.hour, now.minute, now.second, dateText(now, valid).c_str(),
                   batteryText(battery.present, battery.percent, battery.charging).c_str(), battery.usbPower, screenOn, slept.times, slept.seconds,
                   parts.c_str());
   } else if (c.name == "drain") {

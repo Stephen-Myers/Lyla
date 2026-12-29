@@ -5,7 +5,7 @@ struct WallTime {
   int year, month, day, hour, minute, second;
 };
 
-/// "09:05", or "--:--" when the clock isn't set.
+/// "9:05 AM", or "--:--" when the clock isn't set.
 std::string timeText(const WallTime& t, bool valid);
 /// "Sun 27 Dec", or nothing when the clock isn't set.
 std::string dateText(const WallTime& t, bool valid);
