@@ -28,7 +28,7 @@ async function runTest(test) {
   const name = test.split(/[\\/]/).pop().replace('.cpp', '');
   const exe = join(out, `${name}.exe`);
   const zig = ['run', '--no-project', '--with', 'ziglang==0.17.1', 'python', '-m', 'ziglang', 'c++'];
-  const flags = ['-std=c++17', '-Wall', '-Wextra', '-Werror', `-I${core}`, `-I${join(watch, 'tests')}`];
+  const flags = ['-std=c++17', '-Wall', '-Wextra', '-Werror', `-I${core}`, `-I${join(watch, 'tests')}`, `-DFIXTURES="${join(watch, 'tests/fixtures').replaceAll('\\', '/')}"`];
   let result = await run('uv', [...zig, ...flags, test, ...sources, '-o', exe]);
   if (result.ok) result = await run(exe, []);
   console.log(`${result.ok ? 'PASS' : 'FAIL'} ${name}`);
