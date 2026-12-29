@@ -210,7 +210,7 @@ function wireAssistant(instance: LylaAssistant): void {
     mainWindow?.webContents.send(IPC.CONFIRM_CLOSED, id);
   });
   instance.on('speak', (payload) => {
-    mainWindow?.webContents.send(IPC.SPEAK, payload);
+    if (payload.to === 'pc') mainWindow?.webContents.send(IPC.SPEAK, payload);
   });
   instance.on('stopSpeak', () => {
     mainWindow?.webContents.send(IPC.STOP_SPEAK);

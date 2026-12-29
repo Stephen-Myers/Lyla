@@ -11,6 +11,27 @@ export interface SpeechToTextProvider {
   transcribe(audio: Uint8Array, mimeType: string, signal?: AbortSignal): Promise<string>;
 }
 
+/** 16-bit mono sound with the header that makes it a WAV file. */
+export function pcmToWav(pcm: Uint8Array, rate: number): Uint8Array {
+  const wav = new Uint8Array(44 + pcm.length);
+  const view = new DataView(wav.buffer);
+  const text = (at: number, value: string) => wav.set(new TextEncoder().encode(value), at);
+  text(0, 'RIFF');
+  view.setUint32(4, 36 + pcm.length, true);
+  text(8, 'WAVEfmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // plain PCM
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  text(36, 'data');
+  view.setUint32(40, pcm.length, true);
+  wav.set(pcm, 44);
+  return wav;
+}
+
 const isOpenAiHost = (url: string): boolean => {
   try {
     return new URL(url).hostname === 'api.openai.com';
@@ -37,7 +58,7 @@ export class OpenAiCompatibleSpeechToText implements SpeechToTextProvider {
       throw new Error('Speech-to-text needs an OpenAI API key. Add it in Settings → Voice.');
     }
     const form = new FormData();
-    form.append('file', new Blob([audio as Uint8Array<ArrayBuffer>], { type: mimeType }), 'speech.webm');
+    form.append('file', new Blob([audio as Uint8Array<ArrayBuffer>], { type: mimeType }), mimeType.startsWith('audio/wav') ? 'speech.wav' : 'speech.webm');
     form.append('model', this.model);
     const response = await this.fetchImpl(`${this.baseUrl}/audio/transcriptions`, {
       method: 'POST',

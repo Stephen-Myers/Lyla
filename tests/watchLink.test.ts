@@ -26,6 +26,7 @@ const bytes = (name: string) => new Uint8Array(Buffer.from(examples.get(name)!, 
 const fromWatch: FromWatch[] = [
   { type: 'hello', version: 1 },
   { type: 'ask', turn: 7, samples: 16000, voice: true },
+  { type: 'listen' },
   { type: 'stop' },
   { type: 'answer', id: 'c1', accepted: false },
   { type: 'played', turn: 7, samples: 8000 },
@@ -82,7 +83,7 @@ describe('messages between the watch and the PC', () => {
     expect(read(new Uint8Array(both))).toHaveLength(2);
     const reader = new FrameReader();
     const one = [...both].flatMap((byte) => reader.push(Uint8Array.of(byte)));
-    expect(one).toEqual([{ message: fromWatch[1] }, { message: fromWatch[5] }]);
+    expect(one).toEqual([{ message: fromWatch[1] }, { message: { type: 'ping' } }]);
   });
 
   it.each<[string, Uint8Array]>([

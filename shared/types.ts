@@ -406,10 +406,15 @@ export interface StreamChunk {
   error?: string;
 }
 
+/** Where a turn came from, and so where her voice goes. */
+export type TurnFrom = 'pc' | 'watch';
+
 export interface SpeakPayload {
   mimeType: string;
+  /** Empty when the watch should only show the text. */
   base64: string;
   text: string;
+  to: TurnFrom;
 }
 
 /** What one kind of LYLA's files uses on disk (Settings → Storage). */

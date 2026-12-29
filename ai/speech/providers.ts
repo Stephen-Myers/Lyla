@@ -6,6 +6,8 @@ export interface VoiceSynthesizeRequest {
   text: string;
   voiceId?: string;
   speed?: number;
+  /** 'pcm16k' is 16 kHz 16-bit mono without a header, for the watch. */
+  format?: 'mp3' | 'pcm16k';
   signal?: AbortSignal;
 }
 
@@ -60,22 +62,22 @@ export class ElevenLabsVoiceProvider implements VoiceProvider {
     request.signal?.addEventListener('abort', () => abort.abort(), { once: true });
     this.inFlight.add(abort);
     try {
-      return await this.request(request.text, voiceId, apiKey, abort.signal);
+      return await this.request(request.text, voiceId, apiKey, request.format === 'pcm16k', abort.signal);
     } finally {
       this.inFlight.delete(abort);
     }
   }
 
-  private async request(text: string, voiceId: string, apiKey: string, signal: AbortSignal): Promise<SynthesizedAudio> {
+  private async request(text: string, voiceId: string, apiKey: string, pcm: boolean, signal: AbortSignal): Promise<SynthesizedAudio> {
     const modelId = this.config.modelId || 'eleven_multilingual_v2';
-    const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`;
+    const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}${pcm ? '?output_format=pcm_16000' : ''}`;
 
     const response = await fetch(url, {
       method: 'POST',
       headers: {
         'xi-api-key': apiKey,
         'Content-Type': 'application/json',
-        Accept: 'audio/mpeg',
+        Accept: pcm ? 'audio/pcm' : 'audio/mpeg',
       },
       body: JSON.stringify({
         text,
@@ -96,7 +98,7 @@ export class ElevenLabsVoiceProvider implements VoiceProvider {
     }
 
     const buffer = new Uint8Array(await response.arrayBuffer());
-    return { mimeType: 'audio/mpeg', bytes: buffer };
+    return { mimeType: pcm ? 'audio/pcm;rate=16000' : 'audio/mpeg', bytes: buffer };
   }
 
   async stop(): Promise<void> {

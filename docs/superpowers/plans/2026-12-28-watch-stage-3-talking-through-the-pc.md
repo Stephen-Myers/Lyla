@@ -77,6 +77,7 @@ One TLS 1.2 connection, watch to PC, port 47820, ciphers `ECDHE-PSK-AES128-CBC-S
 |---|---|---|
 | watch | `hello {version:1}` | First message, or the PC closes after 3 s |
 | watch | `ask {turn, samples, voice}` | A question follows as sound frames totalling `samples` (8000 to 960000). `voice:false` when the watch is muted |
+| watch | `listen {}` | You are talking to the watch: she stops, and the PC's own microphone is ignored until the question arrives or `stop` |
 | watch | `stop {}` | Stop whatever she is doing |
 | watch | `answer {id, accepted}` | Reply to a confirmation |
 | watch | `played {turn, samples}` | Sound played so far in this turn: every 500 ms while playing, and at the end |
@@ -84,11 +85,11 @@ One TLS 1.2 connection, watch to PC, port 47820, ciphers `ECDHE-PSK-AES128-CBC-S
 | PC | `welcome {version:1, missing}` | `missing` is `""`, `"stt"`, `"voice"` or `"stt,voice"` |
 | PC | `accepted {turn}` | The whole question arrived; sent before anything is done with it |
 | PC | `state {turn, state}` | `thinking`, `working` or `speaking` |
-| PC | `say {turn, text, mood, samples}` | One sentence, then its sound as frames. `samples` 0 means text only. `text` is at most 300 characters; longer text continues in further `say` messages with `samples` 0 |
+| PC | `say {turn, text, mood, samples}` | One sentence, then its sound as frames. `samples` 0 means text only. `text` is at most 300 characters; a longer sentence comes as several, each with its share of the sound |
 | PC | `confirm {id, message, whole}` | `whole:false` when the message was cut at 300 characters |
 | PC | `closed {id}` | That confirmation is over |
 | PC | `note {turn, text}` | Something went wrong, in words for the user |
-| PC | `done {turn}` | The turn is finished |
+| PC | `done {turn}` | The turn is finished. Any sound left over is from a reply that was cut off: stop it |
 | PC | `pong {}` | Answer to `ping` |
 
 The PC keeps at most 160000 samples (10 s) sent but not reported `played`; the watch's buffer holds 192000 (12 s). Either side closes a connection that has been silent for 5 s.
@@ -185,6 +186,7 @@ watchDone: () => void
 - In a watch turn, `canSpeak()` ignores `silenced`, and `setSilenced(true)` does not stop her voice.
 - In a watch turn that can't use a voice (none set up, voice off, `voice:false`, or speech failed), each sentence is still emitted as `speak` with empty `base64`.
 - `notice()` in a watch turn also emits `watchNote`. `watchDone` fires once per watch turn, when nothing is being written, made or played, also after an error.
+- `watchListening(on)` stops her, and hands-free clips from the PC are dropped until the question has been answered: otherwise the PC would answer what you say to the watch, and what she says there.
 - `watchGone()` drops the voice but lets the turn finish, silently.
 - `resolveConfirm` now emits `confirmClosed`, so the other screen closes its question.
 - `transcribe` names the file by its type (`speech.wav` for `audio/wav`). It always says `speech.webm` today, and OpenAI goes by the name.
@@ -250,7 +252,7 @@ float recordLevel();                                      // loudness of the new
 bool streamStart();                                       // false if busy or not working
 size_t streamWrite(const int16_t* mono, size_t count);    // from the link's task; returns how much fitted
 void streamEnd();                                         // no more is coming: play what is left, then Idle
-uint32_t streamPlayed();                                  // samples since streamStart, not counting gaps
+uint32_t streamPlayed();                                  // samples heard since streamStart, not counting gaps or what is still in the speaker's queue
 void audioVolume(int percent);                            // 0 to 100
 ```
 

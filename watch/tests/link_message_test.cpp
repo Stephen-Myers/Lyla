@@ -45,7 +45,7 @@ static bool parses(const char* text) {
 
 int main() {
   auto examples = load();
-  CHECK(examples.size() == 16);
+  CHECK(examples.size() == 17);
 
   // Every message from the PC.
   std::map<std::string, FlatJson> pc;
@@ -75,6 +75,7 @@ int main() {
   };
   CHECK(is("hello", JsonLine("hello").add("version", 1L)));
   CHECK(is("ask", JsonLine("ask").add("turn", 7L).add("samples", 16000L).add("voice", true)));
+  CHECK(is("listen", JsonLine("listen")));
   CHECK(is("stop", JsonLine("stop")));
   CHECK(is("answer", JsonLine("answer").add("id", std::string("c1")).add("accepted", false)));
   CHECK(is("played", JsonLine("played").add("turn", 7L).add("samples", 8000L)));

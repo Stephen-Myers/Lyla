@@ -11,6 +11,7 @@ import type {
   MemoryFact,
   LylaConfig,
   SpeakPayload,
+  TurnFrom,
   StreamChunk,
   SystemTelemetry,
   ToolActivity,
@@ -25,7 +26,7 @@ import {
 } from '../ai/speech/providers';
 import { SentenceSplitter, splitForSpeech } from '../ai/speech/sentences';
 import { stripVoiceTags, supportsVoiceTags, VOICE_TAG_GUIDE } from '../shared/voiceTags';
-import { checkClip, createSpeechToTextProvider, type SpeechToTextProvider } from '../ai/speech/stt';
+import { checkClip, createSpeechToTextProvider, pcmToWav, type SpeechToTextProvider } from '../ai/speech/stt';
 import { buildSystemPrompt, describePersonality, detectSeriousIntent } from './personality';
 import { MemoryStore, formatFacts } from './memory';
 import { MemoryLearner } from './consolidation';
@@ -110,11 +111,15 @@ export interface AssistantEvents {
   snapshot: (snapshot: AssistantSnapshot) => void;
   /** CPU, memory, and battery, sent on their own so they do not resend the chat. */
   telemetry: (telemetry: SystemTelemetry) => void;
-  confirm: (payload: { id: string; message: string }) => void;
-  /** A confirmation ended without the user answering (timeout, Stop, or a new message). */
+  confirm: (payload: { id: string; message: string; from: TurnFrom }) => void;
+  /** A confirmation is over: answered, timed out, or dropped by Stop or a new message. */
   confirmClosed: (id: string) => void;
   speak: (payload: SpeakPayload) => void;
   stopSpeak: () => void;
+  /** Something went wrong in a turn from the watch, in words for the user. */
+  watchNote: (text: string) => void;
+  /** The turn from the watch is over: nothing more is written, made or played. Once per turn. */
+  watchDone: () => void;
   pluginSnapshot: (payload: { id: string; snapshot: unknown }) => void;
   /** Plugin state or settings changed outside the Settings dialog; persist this config. */
   configChanged: (config: LylaConfig) => void;
@@ -167,6 +172,10 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   private audioPlaying = false;
   /** Text-to-speech failed during this reply: say so once, then stay quiet until the next one. */
   private ttsFailed = false;
+  /** Set while the current turn came from the watch, whose voice then plays there. `here`: still connected. */
+  private watch: { voice: boolean; here: boolean } | null = null;
+  /** Until then the user is talking to the watch, so what the PC's microphone hears isn't for her. */
+  private watchHeardUntil = 0;
   /** Notes held until the reply finishes, so none lands between a tool call and its result. */
   private pendingNotices: string[] = [];
   /** Cuts the reply being written into sentences for speech. */
@@ -422,7 +431,8 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   setSilenced(silenced: boolean): void {
     if (silenced === this.silenced) return;
     this.silenced = silenced;
-    if (silenced) {
+    // Silencing the PC doesn't silence the watch.
+    if (silenced && !this.watch) {
       this.stopSpeech();
       this.settleIdle();
     }
@@ -574,11 +584,18 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     if (pending) {
       clearTimeout(pending.timer);
       this.pendingConfirms.delete(id);
+      this.emit('confirmClosed', id);
       pending.resolve(accepted);
     }
   }
 
   abortActive(reason = 'Stopped by user'): void {
+    this.dropActive(reason);
+    this.endWatchTurn();
+  }
+
+  /** Stops whatever is going on, without ending a turn from the watch. */
+  private dropActive(reason = 'Stopped by user'): void {
     this.abort?.abort();
     this.abort = null;
     this.closePendingConfirms();
@@ -602,7 +619,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     this.emitSnapshot();
   }
 
-  async handleSlashOrMessage(text: string): Promise<void> {
+  async handleSlashOrMessage(text: string, from: TurnFrom = 'pc'): Promise<void> {
     const trimmed = text.trim();
     if (!trimmed) return;
 
@@ -620,11 +637,13 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       return;
     }
 
-    await this.chat(trimmed);
+    await this.chat(trimmed, from);
   }
 
-  async chat(userText: string): Promise<void> {
-    this.abortActive();
+  async chat(userText: string, from: TurnFrom = 'pc'): Promise<void> {
+    // A question from the watch is already the current turn.
+    if (from === 'watch') this.dropActive();
+    else this.abortActive();
     const abort = new AbortController();
     this.abort = abort;
 
@@ -689,6 +708,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
         this.setState('error');
         this.emit('stream', { type: 'error', error: msg, messageId: target.id });
         logger.error('assistant', 'Chat failed', error);
+        if (this.watch) this.emit('watchNote', `I hit a problem: ${msg}`);
       }
     } finally {
       for (const message of this.messages) {
@@ -703,7 +723,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       this.emitSnapshot();
       if (this.abort === abort) this.abort = null;
       // Added after the reply was saved above, so these notes never reach memory.
-      if (!this.abort) for (const note of this.pendingNotices.splice(0)) this.notice(note);
+      if (!this.abort) for (const note of this.pendingNotices.splice(0)) this.addNotice(note);
       this.settleIdle();
       if (!this.abort && this.pendingAnnouncements.length) {
         const queued = this.pendingAnnouncements.splice(0);
@@ -719,13 +739,23 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   }
 
   private canSpeak(): boolean {
-    return !this.silenced && this.config.voice.enabled && this.config.voice.ttsProvider !== 'none';
+    const allowed = this.watch ? this.watch.voice : !this.silenced;
+    return allowed && this.config.voice.enabled && this.config.voice.ttsProvider !== 'none';
   }
 
   private enqueueSpeech(pieces: string[]): void {
-    if (!pieces.length || this.ttsFailed || !this.canSpeak()) return;
+    if (!pieces.length || (this.watch && !this.watch.here)) return;
+    if (this.ttsFailed || !this.canSpeak()) {
+      if (this.watch) this.showOnWatch(pieces);
+      return;
+    }
     this.ttsQueue.push(...pieces);
     void this.pumpSpeech();
+  }
+
+  /** Without her voice, the watch shows the words. */
+  private showOnWatch(pieces: string[]): void {
+    for (const text of pieces) this.emit('speak', { mimeType: '', base64: '', text, to: 'watch' });
   }
 
   /** One text-to-speech request at a time; each clip joins the renderer's playback queue. */
@@ -741,17 +771,25 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
           text: supportsVoiceTags(this.config.voice) ? text : stripVoiceTags(text),
           voiceId: this.config.voice.voiceId,
           speed: this.config.personality.speakingSpeed,
+          format: this.watch ? 'pcm16k' : 'mp3',
           signal,
         });
         this.recordUsage('voice', { chars: text.length });
         if (signal.aborted || !audio.bytes.length) continue;
         this.audioPlaying = true;
         this.setState('speaking');
-        this.emit('speak', { mimeType: audio.mimeType, base64: Buffer.from(audio.bytes).toString('base64'), text });
+        this.emit('speak', {
+          mimeType: audio.mimeType,
+          base64: Buffer.from(audio.bytes).toString('base64'),
+          text,
+          to: this.watch ? 'watch' : 'pc',
+        });
       } catch (error) {
         if (signal.aborted) continue;
+        const unsaid = [text, ...this.ttsQueue];
         this.ttsQueue = [];
         this.ttsFailed = true;
+        if (this.watch) this.showOnWatch(unsaid);
         logger.error('voice', 'TTS failed', error);
         this.notice(`I couldn't speak that aloud: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -770,8 +808,9 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     this.emit('stopSpeak');
   }
 
-  /** The renderer finished every clip it was given. */
-  playbackIdle(): void {
+  /** The window, or the watch, finished everything it was given to play. */
+  playbackIdle(from: TurnFrom = 'pc'): void {
+    if (from !== (this.watch ? 'watch' : 'pc')) return;
     this.audioPlaying = false;
     this.settleIdle();
   }
@@ -786,13 +825,64 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
    * only a clip that turns out to hold words takes over, through chat().
    */
   heardSpeech(): void {
-    if (this.replying() || this.state === 'listening') return;
+    if (this.replying() || this.state === 'listening' || this.watchHasTheFloor()) return;
     this.setState('listening');
   }
 
   /** Writing, working or still speaking a reply. */
   private replying(): boolean {
     return !!this.abort || this.audioPlaying || this.ttsBusy || this.ttsQueue.length > 0;
+  }
+
+  // ---------------------------------------------------------- the watch
+
+  /** Speech-to-text and a voice, or which of them the watch has to do without. */
+  watchMissing(): '' | 'stt' | 'voice' | 'stt,voice' {
+    const { enabled, ttsProvider, apiKey, voiceId } = this.config.voice;
+    const voice = enabled && ttsProvider === 'elevenlabs' && !!apiKey.trim() && !!voiceId.trim();
+    if (this.stt) return voice ? '' : 'voice';
+    return voice ? 'stt' : 'stt,voice';
+  }
+
+  /** The user began talking to the watch, or stopped without asking anything. */
+  watchListening(on: boolean): void {
+    if (on) this.abortActive('Interrupted');
+    // The longest question is a minute; a little more, to send it.
+    this.watchHeardUntil = on ? Date.now() + 75_000 : 0;
+  }
+
+  /** A question recorded on the watch: 16 kHz 16-bit mono sound. `voice` is false while the watch is muted. */
+  async hearFromWatch(pcm: Uint8Array, options: { voice: boolean }): Promise<void> {
+    this.abortActive('Interrupted');
+    this.watch = { voice: options.voice, here: true };
+    this.watchHeardUntil = 0;
+    if (!this.stt) {
+      this.notice('I can\'t hear you yet — set up Settings → Speech to text on your PC.');
+      return;
+    }
+    await this.hear({ bytes: pcmToWav(pcm, 16000), mimeType: 'audio/wav', durationMs: pcm.length / 32 }, 'watch');
+    // For words that start no reply, such as "stop".
+    this.settleIdle();
+  }
+
+  /** The watch is no longer there. What she is doing carries on, but nothing more is said. */
+  watchGone(): void {
+    this.watchHeardUntil = 0;
+    if (!this.watch) return;
+    this.watch.here = false;
+    this.stopSpeech();
+    this.settleIdle();
+  }
+
+  private endWatchTurn(): void {
+    if (!this.watch) return;
+    this.watch = null;
+    this.emit('watchDone');
+  }
+
+  /** Hands-free would otherwise answer what is said to the watch, and what she says there. */
+  private watchHasTheFloor(): boolean {
+    return !!this.watch || Date.now() < this.watchHeardUntil;
   }
 
   /** Done with a clip that brought no message: back to idle unless a reply is still going. */
@@ -823,10 +913,11 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
   }
 
   /** A recorded clip from the renderer: transcribe it and send the words as the user's message. */
-  async hear(clip: unknown): Promise<void> {
+  async hear(clip: unknown, from: TurnFrom = 'pc'): Promise<void> {
     const checked = checkClip(clip);
     // Always-on listening picks up shows and games; only a deliberate press reports an empty clip.
     const handsFree = (clip as { source?: unknown } | null)?.source === 'hands-free';
+    if (handsFree && this.watchHasTheFloor()) return;
     if (!checked.ok || !this.stt) {
       this.doneHearing();
       if (!checked.ok && checked.reason === 'too-short') return;
@@ -856,22 +947,28 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       else this.notice("I didn't catch that.");
       return;
     }
-    await this.handleSlashOrMessage(text);
+    await this.handleSlashOrMessage(text, from);
   }
 
   /** Back to idle once nothing is being written, made or played. An error or listening state stays. */
   private settleIdle(): void {
     if (this.abort || this.hearing || this.ttsBusy || this.ttsQueue.length || this.audioPlaying) return;
+    this.endWatchTurn();
     if (this.state === 'listening' || this.state === 'error') return;
     this.setState('idle');
   }
 
   /** A short note in the chat that is never saved to memory. */
   private notice(content: string): void {
+    if (this.watch) this.emit('watchNote', content);
     if (this.abort) {
       this.pendingNotices.push(content);
       return;
     }
+    this.addNotice(content);
+  }
+
+  private addNotice(content: string): void {
     this.messages.push({ id: nanoid(), role: 'assistant', content, timestamp: Date.now(), status: 'complete' });
     this.settleIdle();
     this.emitSnapshot();
@@ -1188,7 +1285,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       }, 60_000);
       this.pendingConfirms.set(id, { resolve, timer });
       this.setState('warning');
-      this.emit('confirm', { id, message });
+      this.emit('confirm', { id, message, from: this.watch ? 'watch' : 'pc' });
     });
   }
 

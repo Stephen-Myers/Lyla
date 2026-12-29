@@ -31,6 +31,7 @@ const fromWatch = z.discriminatedUnion('type', [
       voice: z.boolean(),
     })
     .strict(),
+  z.object({ type: z.literal('listen') }).strict(),
   z.object({ type: z.literal('stop') }).strict(),
   z.object({ type: z.literal('answer'), id: z.string().max(40), accepted: z.boolean() }).strict(),
   z.object({ type: z.literal('played'), turn: count, samples: count }).strict(),
