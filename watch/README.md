@@ -2,6 +2,7 @@
 
 The program for the Waveshare ESP32-S3-Touch-AMOLED-2.06. The design is in
 [docs/superpowers/specs/2026-12-27-lyla-watch-design.md](../docs/superpowers/specs/2026-12-27-lyla-watch-design.md).
+Picking the work up on another PC? Start with [HANDOVER.md](HANDOVER.md).
 
 You need the Arduino IDE installed. The watch is built with its own copy of the **esp32** package,
 version **3.3.11**, in `watch/.arduino`, so updating packages in the IDE doesn't affect it.
