@@ -17,6 +17,7 @@
 #include "src/core/button.h"
 #include "src/core/clock_text.h"
 #include "src/core/command.h"
+#include "src/core/mouth.h"
 #include "src/core/power_state.h"
 #include "src/core/touch_gate.h"
 #include "src/ui/head_view.h"
@@ -27,6 +28,7 @@ static std::atomic<bool> buttonReleased{false}, buttonDown{false};  // kept by b
 static CommandReader commands;
 static AlarmBell bell;
 static TouchGate touchGate;
+static Mouth mouth;
 static BatteryInfo battery = {false, false, true, -1};
 static std::string parts;  // the chips that started, for "status"
 static bool displayReady = false;
@@ -137,6 +139,16 @@ static void followAudio() {
   }
 }
 
+/// Her mouth moves with the sound, and is shut without it.
+static void followMouth() {
+  if (audioState() == AudioState::Playing) {
+    headViewMouth(mouth.shape(audioLevel(), millis()));
+  } else {
+    mouth.reset();
+    headViewMouth(0);
+  }
+}
+
 static void refreshHome() {
   WallTime now{};
   const bool valid = rtcRead(now);
@@ -194,7 +206,7 @@ static void runCommand(const Command& c) {
   } else if (c.name == "head") {
     const HeadStats s = headViewStats();
     if (s.bodies) {
-      Serial.printf("ok head bodies=%d fps=%.1f slowest=%dms\n", s.bodies, s.fps, s.slowestMs);
+      Serial.printf("ok head bodies=%d fps=%.1f slowest=%dms mouth=%d\n", s.bodies, s.fps, s.slowestMs, s.mouth);
     } else {
       Serial.println("ok head none");
     }
@@ -307,6 +319,7 @@ void loop() {
     setScreen(decision.screenOn);
   }
   if (displayReady && screenOn) {
+    followMouth();
     headViewRun();
     lv_timer_handler();
   }

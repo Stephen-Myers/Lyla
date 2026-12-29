@@ -33,7 +33,7 @@ static std::atomic<bool> stopped{false}, resting{false};
 // Main loop only.
 static int shown = -1;
 static uint32_t statsFrom = 0, statsCount = 0, lastShownAt = 0;
-static int slowest = 0;
+static int slowest = 0, widest = 0;
 
 static bool draw(const HeadFrame& frame, uint16_t* to) {
   const PictureRef* base = pack.base(frame.body);
@@ -136,7 +136,10 @@ bool headViewBegin(lv_obj_t* parent, void (*onTap)()) {
 
 void headViewPose(HeadPose target) { pose = target; }
 void headViewMood(HeadMood target) { mood = target; }
-void headViewMouth(int shape) { mouth = shape; }
+void headViewMouth(int shape) {
+  mouth = shape;
+  widest = std::max(widest, shape);
+}
 
 void headViewRun() {
   int next;
@@ -168,16 +171,16 @@ void headViewPause(bool paused) {
     xTaskNotifyGive(task);
     statsFrom = lastShownAt = millis();
     statsCount = 0;
-    slowest = 0;
+    slowest = widest = 0;
   }
 }
 
 HeadStats headViewStats() {
   if (!image) return {};
   const uint32_t now = millis();
-  const HeadStats stats = {pack.bodies(), statsCount * 1000.0f / std::max<uint32_t>(1, now - statsFrom), slowest};
+  const HeadStats stats = {pack.bodies(), statsCount * 1000.0f / std::max<uint32_t>(1, now - statsFrom), slowest, widest};
   statsFrom = now;
   statsCount = 0;
-  slowest = 0;
+  slowest = widest = 0;
   return stats;
 }

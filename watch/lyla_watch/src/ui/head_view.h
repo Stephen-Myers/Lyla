@@ -18,5 +18,6 @@ struct HeadStats {
   int bodies;     // 0 without a head
   float fps;      // since the last time these were read
   int slowestMs;  // the longest one picture stayed
+  int mouth;      // the widest shape
 };
 HeadStats headViewStats();

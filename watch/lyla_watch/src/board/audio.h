@@ -21,6 +21,8 @@ void recordStop();
 const int16_t* recorded(size_t& count);
 /// `mono` must stay valid until playing ends. False if busy, empty or not working.
 bool playStart(const int16_t* mono, size_t count);
+/// How loud the sound now playing is, as loudness() measures it; 0 when nothing plays.
+float audioLevel();
 /// Stops recording or playing at once.
 void audioStop();
 /// Powers the sound hardware down for sleep, and up again. Only while Idle. False if the speaker

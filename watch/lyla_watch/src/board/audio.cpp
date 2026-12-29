@@ -21,6 +21,8 @@ static constexpr int kDrainBlocks = 6;             // silence that pushes the la
 static I2SClass i2s;
 static std::atomic<bool> taskBusy{false};  // the audio task may be using I2S
 
+static std::atomic<float> level{0};
+
 // Main loop only.
 static bool taskRunning = false, i2sRunning = false;
 static bool speakerOk = false, microphoneOk = false, microphoneOn = false;
@@ -74,6 +76,7 @@ static void playBlock() {
       return;
     }
   }
+  level = loudness(mono, kBlock);
   monoToStereo(mono, kBlock, stereo);
   i2s.write(reinterpret_cast<uint8_t*>(stereo), sizeof stereo);
 }
@@ -196,11 +199,14 @@ bool playStart(const int16_t* mono, size_t count) {
   playing = mono;
   playingCount = count;
   playingAt = 0;
+  level = 0;
   drainBlocks = kDrainBlocks;
   digitalWrite(PIN_AMP, HIGH);
   state = AudioState::Playing;
   return true;
 }
+
+float audioLevel() { return audioState() == AudioState::Playing ? level.load() : 0; }
 
 void audioStop() {
   std::lock_guard<std::mutex> hold(lock);

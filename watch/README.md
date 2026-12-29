@@ -12,19 +12,37 @@ version **3.3.11**, in `watch/.arduino`, so updating packages in the IDE doesn't
 | `npm run watch:build` | Builds the program |
 | `npm run watch:flash -- --port COM3` | Builds it and puts it on the watch |
 | `npm run watch:flash -- --port COM3 --no-build` | Puts the last build on the watch |
+| `npm run watch:head -- --model <file.vrm> --port COM3` | Draws her from a VRM model and copies the pictures to the watch |
 | `npm run watch:test` | Runs the logic tests on the PC (fetches the Zig compiler the first time; needs `uv`) |
 
 The first build takes about ten minutes, because it compiles the graphics library. Later ones take
-about half a minute, or a few minutes after adding a library. If the watch gets no COM port, try
+about half a minute, or a few minutes after adding a library or running `watch:setup` with changes. If the watch gets no COM port, try
 another USB cable, then hold BOOT while turning it on.
 
-## What it does now (stage 1)
+## What it does now (stage 2)
 
-- Shows the time, date, battery, and an orb where Lyla's head will be.
-- Tap the orb and talk; tap again (or wait 5 s) to hear yourself; tap to stop.
+- Shows Lyla's head and shoulders behind the time, date and battery. She sways, breathes and blinks.
+  Without her pictures, or if they are damaged, a blue orb takes her place.
+- Tap her and talk; she tilts her head to listen. Tap again (or wait 5 s) to hear yourself, and her
+  mouth moves with the sound; tap to stop.
 - The screen turns off after 15 s. The power button or an alarm wakes it. On battery, the chip
   sleeps too, and plugging in USB also wakes it within about 3 s.
 - On USB power the chip stays awake, so the serial connection keeps working.
+
+## Her pictures
+
+The watch can't draw a 3D model itself, so the PC draws every picture beforehand. `watch:head` takes
+about half a minute, plus two and a half to copy them. The program and the pictures are separate:
+installing one leaves the other alone.
+
+```powershell
+npm run watch:head -- --model "$env:APPDATA\lyla\avatar\avatar.vrm" --port COM3
+```
+
+That is the model the desktop app uses. Without `--port` it only draws; look at
+`watch/.build/head-preview.png` first if you like. `--zoom 120` brings her closer, `--up 5` moves her
+up 5 cm. The model needs the `blink` and `aa` expressions; if a mood is missing, she looks neutral
+for that one.
 
 ## Talking to it over USB
 
@@ -43,7 +61,10 @@ another USB cable, then hold BOOT while turning it on.
 | `tone` | Plays a one-second note |
 | `record` | Records 3 s and reports how loud it was |
 | `wake-in 60` | Sets the clock's alarm 60 s ahead (10 to 3600) |
-| `flashcheck` | Tests storage above 16 MB, in space that is still unused |
+| `flashcheck` | Tests storage above 16 MB, in the last 4 KB, which her pictures never use |
+| `head` | Since the last time you asked: pictures a second, the longest one stayed, and how wide her mouth opened (0 to 3) |
+| `pose thinking` | `idle`, `listening` or `thinking` |
+| `mood happy` | `neutral`, `happy`, `sad`, `angry`, `surprised` or `relaxed` |
 
 ## Layout
 
@@ -66,3 +87,15 @@ Tick a line only after seeing it on the current firmware.
 - [x] Plugging in USB while asleep: the screen lights within about 3 s and the PC finds the watch
 - [x] 10 sleep and wake cycles in a row (over USB with `sleep-usb`; connecting to read the result may restart the chip in between)
 - [x] Battery before and after 1 hour asleep: 100 % → 89 % by the gauge, but the voltage fell only from 4046 mV (10 minutes in) to 4027 mV (the end). The gauge jumps between USB and battery, so go by the voltage
+
+## Stage 2 checks on the watch
+
+- [x] `head` reports 220 bodies and about 15 pictures a second, also while listening, thinking and recording
+- [x] An alarm rings while she moves
+- [x] With her pictures cut off halfway, or erased at the start: `head` says `none`, and sound and recording work
+- [x] 10 sleep and wake cycles in a row, then `head` again
+- [x] `head` reports an open mouth during `tone` and a shut one after it
+- [ ] She looks right: idle, listening, thinking, and in every mood, with no jumps
+- [ ] The time and her words are easy to read over her
+- [ ] Tap, talk: she tilts her head, then her mouth moves with the playback, without gaps in the sound
+- [ ] She comes back after the screen was off, and after sleeping on battery
