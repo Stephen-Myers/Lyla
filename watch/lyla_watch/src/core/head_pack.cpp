@@ -1,5 +1,6 @@
 #include "head_pack.h"
 
+#include <algorithm>
 #include <cstring>
 
 static constexpr uint16_t kVersion = 1;
@@ -58,6 +59,7 @@ bool HeadPack::readTable(const uint8_t* table, size_t bytes) {
       const bool whole = i > 0 || (ref.w == width_ && ref.h == height_);  // a body's first picture fills the screen
       if (!inside || !stored || !whole) return refuse();
       refs_.push_back(ref);
+      largest_ = std::max(largest_, ref.size);
     }
     rows_.push_back(made);
   }

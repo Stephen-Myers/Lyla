@@ -1,5 +1,6 @@
 #include "head_pack.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <vector>
 
@@ -46,6 +47,12 @@ int main() {
   CHECK(opens(pack, good));
   CHECK(pack.bodies() == 2 && pack.width() == 8 && pack.height() == 6);
   CHECK(pack.totalBytes() == good.size());
+  size_t largest = 0;
+  for (int body = 0; body < 2; body++) {
+    largest = std::max<size_t>(largest, pack.base(body)->size);
+    for (int lid = 0; lid < 3; lid++) largest = std::max<size_t>(largest, pack.eyes(body, 0, lid)->size);
+  }
+  CHECK(pack.largestPicture() >= largest && pack.largestPicture() < 200);
   CHECK(pack.base(1)->w == 8 && pack.base(1)->h == 6);
   CHECK(pack.eyes(0, 5, 2)->w == 4 && pack.eyes(0, 5, 2)->offset != pack.eyes(0, 0, 2)->offset);
   CHECK(pack.mouth(0, 5, 3)->w == 2 && pack.mouth(0, 5, 3)->y == 4);

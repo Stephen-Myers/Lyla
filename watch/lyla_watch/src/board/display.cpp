@@ -13,8 +13,10 @@ static Arduino_CO5300* panel =
     new Arduino_CO5300(bus, PIN_LCD_RESET, 0, SCREEN_W, SCREEN_H, 22, 0, 0, 0);
 
 static void flush(lv_display_t* display, const lv_area_t* area, uint8_t* pixels) {
-  panel->draw16bitRGBBitmap(area->x1, area->y1, reinterpret_cast<uint16_t*>(pixels), lv_area_get_width(area),
-                            lv_area_get_height(area));
+  // The panel wants the high byte first. Swapping here is much faster than letting Arduino_GFX do it.
+  const int width = lv_area_get_width(area), height = lv_area_get_height(area);
+  lv_draw_sw_rgb565_swap(pixels, width * height);
+  panel->draw16bitBeRGBBitmap(area->x1, area->y1, reinterpret_cast<uint16_t*>(pixels), width, height);
   lv_display_flush_ready(display);
 }
 
@@ -35,8 +37,8 @@ bool displayBegin() {
   lv_tick_set_cb([]() -> uint32_t { return millis(); });
 
   constexpr size_t kBytes = SCREEN_W * 50 * 2;
-  void* first = heap_caps_malloc(kBytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-  void* second = heap_caps_malloc(kBytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  void* first = heap_caps_malloc(kBytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+  void* second = heap_caps_malloc(kBytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
   if (!first || !second) return false;
 
   lv_display_t* display = lv_display_create(SCREEN_W, SCREEN_H);

@@ -20,12 +20,14 @@ if (!existsSync(conf) || git('rev-parse', 'HEAD') !== COMMIT) {
   git('checkout', '--force', '--detach', COMMIT);
 }
 
-// LVGL's own examples and demos only slow the build down.
+// LVGL's own examples and demos only slow the build down. The chip's own memory copying is much faster
+// than LVGL's.
 const before = readFileSync(conf, 'utf8');
 if (!/#define LV_BUILD_EXAMPLES\s+\d/.test(before)) throw new Error('lv_conf.h has no LV_BUILD_EXAMPLES; did the libraries change?');
 const after = before
   .replace(/(#define LV_BUILD_EXAMPLES\s+)\d/, '$10')
-  .replace(/(#define LV_USE_DEMO_\w+\s+)\d/g, '$10');
+  .replace(/(#define LV_USE_DEMO_\w+\s+)\d/g, '$10')
+  .replace(/(#define LV_USE_STDLIB_STRING\s+)\w+/, '$1LV_STDLIB_CLIB');
 if (after !== before) writeFileSync(conf, after);
 // Arduino scans every library source again whenever the program gains a file, which takes minutes.
 // These are drivers and decoders for other hardware, or switched off in lv_conf.h. To get one back,

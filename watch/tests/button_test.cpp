@@ -30,5 +30,16 @@ int main() {
     CHECK(hold(b, true, 2000, 2100) == 0);
     CHECK(hold(b, false, 2100, 2300) == 1);
   }
+  {
+    Button b;  // still down until the release has been counted, so nobody mistakes it for a new press
+    CHECK(!b.down());
+    b.update(true, 100);
+    CHECK(b.down());
+    hold(b, true, 105, 200);
+    b.update(false, 200);
+    CHECK(b.down());
+    CHECK(hold(b, false, 205, 300) == 1);
+    CHECK(!b.down());
+  }
   return failures != 0;
 }

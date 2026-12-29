@@ -26,7 +26,10 @@ const APP_BYTES = 0x600000; // the "app" row in partitions.csv
 if (!noBuild) {
   arduino([
     'compile', '--fqbn', board, '--libraries', libraries, '--build-path', output,
-    '--build-property', `upload.maximum_size=${APP_BYTES}`, '--warnings', 'default', sketch,
+    '--build-property', `upload.maximum_size=${APP_BYTES}`,
+    // For speed rather than size: drawing her head needs it.
+    '--build-property', 'compiler.optimization_flags=-O2', '--build-property', 'compiler.optimization_flags.release=-O2',
+    '--warnings', 'default', sketch,
   ]);
 }
 if (port) arduino(['upload', '--fqbn', board, '--port', port, '--input-dir', output, sketch]);

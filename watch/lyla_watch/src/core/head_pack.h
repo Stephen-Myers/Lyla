@@ -25,6 +25,8 @@ class HeadPack {
 
   uint32_t tableBytes() const { return tableBytes_; }
   uint32_t totalBytes() const { return totalBytes_; }
+  /// The most bytes any one picture takes in the pack.
+  uint32_t largestPicture() const { return largest_; }
   int width() const { return width_; }
   int height() const { return height_; }
   int bodies() const { return static_cast<int>(rows_.size()); }
@@ -42,7 +44,7 @@ class HeadPack {
   };
   const Row* row(int body) const;
 
-  uint32_t tableBytes_ = 0, totalBytes_ = 0, crc_ = 0;
+  uint32_t tableBytes_ = 0, totalBytes_ = 0, crc_ = 0, largest_ = 0;
   int width_ = 0, height_ = 0, bodyCount_ = 0;
   std::vector<Row> rows_;
   std::vector<PictureRef> refs_;

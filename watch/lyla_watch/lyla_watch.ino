@@ -2,6 +2,8 @@
 #include <Wire.h>
 #include <lvgl.h>
 
+#include <atomic>
+
 #include "src/board/audio.h"
 #include "src/board/battery.h"
 #include "src/board/display.h"
@@ -17,10 +19,11 @@
 #include "src/core/command.h"
 #include "src/core/power_state.h"
 #include "src/core/touch_gate.h"
+#include "src/ui/head_view.h"
 #include "src/ui/home_screen.h"
 
 static PowerState power(0);
-static Button powerButton;
+static std::atomic<bool> buttonReleased{false}, buttonDown{false};  // kept by buttonTask
 static CommandReader commands;
 static AlarmBell bell;
 static TouchGate touchGate;
@@ -39,6 +42,17 @@ static void startPart(const char* name, bool ok) {
     parts += (parts.empty() ? "" : ",") + std::string(name);
   } else {
     Serial.printf("err %s did not start\n", name);
+  }
+}
+
+/// Watches the power button apart from the main loop, which can be busy drawing for longer than a
+/// quick press lasts.
+static void buttonTask(void*) {
+  Button button;
+  for (;;) {
+    if (button.update(digitalRead(PIN_POWER_BUTTON) == HIGH, millis())) buttonReleased = true;
+    buttonDown = button.down();
+    vTaskDelay(pdMS_TO_TICKS(5));
   }
 }
 
@@ -95,8 +109,10 @@ static void setScreen(bool on) {
     // Forget a finger that is still down, or it would count as a tap when the screen returns.
     lv_indev_reset(nullptr, nullptr);
     touchGate.close();
+    headViewPause(true);
   }
   displaySetOn(on);
+  if (on) headViewPause(false);
 }
 
 /// Follows the audio task: plays an echo when its recording ends and keeps the orb in step.
@@ -139,6 +155,16 @@ static bool wakeIn(const std::string& arg) {
   return seconds >= 10 && seconds <= 3600 && rtcRead(now) && rtcWakeAt(addSeconds(now, seconds));
 }
 
+/// Where `name` is in the list, or -1.
+static int nameIndex(const std::string& name, std::initializer_list<const char*> names) {
+  int index = 0;
+  for (const char* one : names) {
+    if (name == one) return index;
+    index++;
+  }
+  return -1;
+}
+
 static void runCommand(const Command& c) {
   if (c.name == "ping") {
     Serial.println("ok pong");
@@ -165,6 +191,21 @@ static void runCommand(const Command& c) {
                   s.percentBefore, s.percentAfter, s.millivoltsBefore, s.millivoltsAfter);
     for (int millivolts : s.every10Min) Serial.printf("%d,", millivolts);
     Serial.printf(" now=%dmV speaker=%s\n", batteryRead().millivolts, s.speakerOff ? "off" : "on");
+  } else if (c.name == "head") {
+    const HeadStats s = headViewStats();
+    if (s.bodies) {
+      Serial.printf("ok head bodies=%d fps=%.1f slowest=%dms\n", s.bodies, s.fps, s.slowestMs);
+    } else {
+      Serial.println("ok head none");
+    }
+  } else if (c.name == "pose") {
+    const int pose = nameIndex(c.arg, {"idle", "listening", "thinking"});
+    if (pose >= 0) headViewPose(static_cast<HeadPose>(pose));
+    Serial.println(pose >= 0 ? "ok pose" : "err pose");
+  } else if (c.name == "mood") {
+    const int mood = nameIndex(c.arg, {"neutral", "happy", "sad", "angry", "surprised", "relaxed"});
+    if (mood >= 0) headViewMood(static_cast<HeadMood>(mood));
+    Serial.println(mood >= 0 ? "ok mood" : "err mood");
   } else if (c.name == "sleep-usb") {
     stopSound();
     Serial.println("ok sleep-usb");
@@ -201,6 +242,7 @@ void setup() {
   Serial.setTxTimeoutMs(0);  // never wait for a PC that isn't listening
   pinMode(PIN_POWER_BUTTON, INPUT);
   pinMode(PIN_RTC_INT, INPUT_PULLUP);
+  xTaskCreatePinnedToCore(buttonTask, "button", 2048, nullptr, 4, nullptr, 0);
   Wire.begin(PIN_SDA, PIN_SCL);
 
   displayReady = displayBegin();
@@ -256,7 +298,7 @@ void loop() {
   followAudio();
   audioPoll();
   const bool busy = audioState() != AudioState::Idle;
-  const bool released = powerButton.update(digitalRead(PIN_POWER_BUTTON) == HIGH, now);
+  const bool released = buttonReleased.exchange(false);
   const PowerDecision decision = power.update({now, touched, released, busy, battery.usbPower});
   touched = false;
   if (decision.screenOn != screenOn) {
@@ -264,14 +306,19 @@ void loop() {
     if (!decision.screenOn) stopSound();
     setScreen(decision.screenOn);
   }
-  if (displayReady && screenOn) lv_timer_handler();
+  if (displayReady && screenOn) {
+    headViewRun();
+    lv_timer_handler();
+  }
   if (decision.sleepNow) {
     // The loop above handles the alarm itself once awake.
     const WakeCause cause = sleepNow();
     if (cause != WakeCause::Clock) {
       setScreen(true);
-      // Waking takes a third of a second. Only a press still held now has a release left to ignore.
-      power.wokeUp(millis(), digitalRead(PIN_POWER_BUTTON) == HIGH);
+      // Waking takes a third of a second. The press that did it may be over; if not, ignore its release.
+      const bool held = digitalRead(PIN_POWER_BUTTON) == HIGH || buttonDown;
+      buttonReleased = false;
+      power.wokeUp(millis(), held);
     }
   }
   delay(5);
