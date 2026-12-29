@@ -95,7 +95,7 @@ Tick a line only after seeing it on the current firmware.
 - [x] With her pictures cut off halfway, or erased at the start: `head` says `none`, and sound and recording work
 - [x] 10 sleep and wake cycles in a row, then `head` again
 - [x] She sways, blinks and tilts her head to listen, with no jumps
-- [ ] She looks right while thinking and in every mood (set them with `pose` and `mood`)
+- [x] She looks right while thinking and in every mood (set them with `pose` and `mood`)
 - [x] The time and her words are easy to read over her
 - [x] Tap, talk: she tilts her head, then her mouth moves with the playback, without gaps in the sound (a
   `tone` is steady, so it counts as noise and her mouth stays shut)
