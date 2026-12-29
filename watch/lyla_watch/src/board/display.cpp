@@ -36,14 +36,14 @@ bool displayBegin() {
   lv_init();
   lv_tick_set_cb([]() -> uint32_t { return millis(); });
 
-  constexpr size_t kBytes = SCREEN_W * 50 * 2;
-  void* first = heap_caps_malloc(kBytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
-  void* second = heap_caps_malloc(kBytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
-  if (!first || !second) return false;
+  // One buffer is enough, because flush() waits for the screen. Internal memory is what Wi-Fi needs most.
+  constexpr size_t kBytes = SCREEN_W * 24 * 2;
+  void* buffer = heap_caps_malloc(kBytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+  if (!buffer) return false;
 
   lv_display_t* display = lv_display_create(SCREEN_W, SCREEN_H);
   lv_display_set_flush_cb(display, flush);
-  lv_display_set_buffers(display, first, second, kBytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
+  lv_display_set_buffers(display, buffer, nullptr, kBytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
   lv_display_add_event_cb(display, roundArea, LV_EVENT_INVALIDATE_AREA, nullptr);
   return true;
 }

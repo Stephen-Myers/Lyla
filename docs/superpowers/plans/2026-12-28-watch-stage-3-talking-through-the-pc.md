@@ -44,6 +44,27 @@ All are recommendations, not things the user has agreed to. Ask once, in plain w
 4. Someone else on the network connects, sends rubbish, huge frames, or opens connections and says nothing: refused, with bounded memory, and Lyla and the paired watch carry on. (Tasks 2, 4)
 5. Replies contain characters the watch's font lacks (curly quotes, dashes, emoji), and confirmations are too long for the screen: readable text, and never a Confirm button under a message that isn't fully shown. (Tasks 2, 7)
 
+## Measured in Task 1, 2026-12-29
+
+The user approved the three decisions. This laptop stands in for the PC. All on the real watch, at a signal of about -72:
+
+| Thing | Result |
+|---|---|
+| Cipher used | `ECDHE-PSK-AES128-CBC-SHA` |
+| Joining Wi-Fi | 1.8 s, or about 4.5 s with a scan first, so never scan |
+| Finding the PC by `<computer name>.local` | 0.27 s |
+| Connecting, with encryption | about 0.5 s |
+| Speed | 190 to 290 KB/s up, 250 to 340 down |
+| Lowest free internal memory | 54 KB |
+| Pictures a second | 14.7 connected and idle, 13.5 while a voice arrives |
+
+What Task 6 must do because of it:
+
+- **Give the encryption PSRAM.** Its two 16 KB blocks don't fit in internal memory. Before the first connection, call `mbedtls_platform_set_calloc_free` with an allocator that puts blocks of 1 KB and more in PSRAM.
+- **`connect()` succeeding means nothing.** With a pre-shared key this library only opens the socket; the handshake happens in the first write. Count as connected only after `welcome`.
+- **Keep network names exactly as they are.** The user's own ends in a space. No trimming anywhere, and Settings (Task 8) offers the network the PC is on now, filled in exactly.
+- A dropped first try (reason 202 or 1) is normal here; the second succeeded by itself.
+
 ## How the two talk
 
 One TLS 1.2 connection, watch to PC, port 47820, ciphers `ECDHE-PSK-AES128-CBC-SHA:ECDHE-PSK-CHACHA20-POLY1305`.
