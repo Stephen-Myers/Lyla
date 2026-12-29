@@ -68,3 +68,79 @@ export function writePack(size: { w: number; h: number }, bodies: Body[], maxByt
   tail.writeUInt32LE(total);
   return new Uint8Array(Buffer.concat([header, table, ...chunks, tail]));
 }
+
+/** Radians, except breath (-1 to 1) and gaze (metres from the camera to where she looks). */
+export interface HeadPose {
+  yaw: number;
+  roll: number;
+  breath: number;
+  gazeX: number;
+  gazeY: number;
+}
+
+/** Pictures in each loop: 4 seconds at 15 a second. */
+export const LOOP = 60;
+/** Pictures between the idle loop and another one, and where in the idle loop they start. */
+export const STEPS = 5;
+export const ENTRIES = [0, 15, 30, 45];
+
+/** What listening and thinking add to the idle sway, as on the desktop. */
+const LISTENING = { roll: 0.08, yaw: 0, gazeX: 0, gazeY: 0 };
+const THINKING = { roll: 0, yaw: 0.15, gazeX: 0.5, gazeY: 0.3 };
+
+/** `at` is a place in the loop; `amount` of `lean` is added to the sway every loop shares. */
+function poseAt(at: number, lean: typeof LISTENING, amount: number): HeadPose {
+  const turn = (at / LOOP) * 2 * Math.PI;
+  return {
+    yaw: Math.sin(turn) * 0.04 + lean.yaw * amount,
+    roll: Math.sin(turn + 1) * 0.02 + lean.roll * amount,
+    breath: Math.sin(turn),
+    gazeX: lean.gazeX * amount,
+    gazeY: lean.gazeY * amount,
+  };
+}
+
+/** Every head position, in pack order: the idle, listening and thinking loops, then the steps into the last two. */
+export function bodyList(): { pose: HeadPose; moods: boolean }[] {
+  const loop = (lean: typeof LISTENING, amount: number, moods: boolean) =>
+    Array.from({ length: LOOP }, (_, i) => ({ pose: poseAt(i, lean, amount), moods }));
+  const steps = (lean: typeof LISTENING) =>
+    ENTRIES.flatMap((entry) =>
+      Array.from({ length: STEPS }, (_, s) => {
+        const p = (s + 1) / (STEPS + 1);
+        return { pose: poseAt(entry + p * STEPS, lean, p * p * (3 - 2 * p)), moods: false };
+      }),
+    );
+  return [
+    ...loop(LISTENING, 0, true),
+    ...loop(LISTENING, 1, false),
+    ...loop(THINKING, 1, false),
+    ...steps(LISTENING),
+    ...steps(THINKING),
+  ];
+}
+
+/** The smallest part of `now` that holds every difference from `before` in rows `top` to `bottom`. */
+export function changedArea(
+  before: Uint16Array,
+  now: Uint16Array,
+  size: { w: number; h: number },
+  top: number,
+  bottom: number,
+): Picture {
+  let [x0, x1, y0, y1] = [size.w, -1, bottom, -1];
+  for (let y = top; y < bottom; y++) {
+    for (let x = 0; x < size.w; x++) {
+      if (before[y * size.w + x] === now[y * size.w + x]) continue;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = y;
+    }
+  }
+  if (x1 < 0) [x0, x1, y0, y1] = [0, 0, top, top];
+  const [w, h] = [x1 - x0 + 1, y1 - y0 + 1];
+  const pixels = new Uint16Array(w * h);
+  for (let y = 0; y < h; y++) pixels.set(now.subarray((y0 + y) * size.w + x0, (y0 + y) * size.w + x0 + w), y * w);
+  return { x: x0, y: y0, w, h, pixels };
+}

@@ -17,6 +17,7 @@
     "mock:emulator-ai": "vite-node --config vitest.config.ts plugins/emulator-ai/src/mock/cli.ts",
     "build:plugin:emulator-ai": "node plugins/emulator-ai/scripts/build.mjs",
     "build:plugins": "node plugins/emulator-ai/scripts/build.mjs",
+    "watch:head": "node scripts/watch-head/render.mjs",
     "watch:setup": "node watch/tools/setup.mjs",
     "watch:test": "node watch/tools/test.mjs",
     "watch:build": "node watch/tools/build.mjs",

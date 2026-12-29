@@ -2,7 +2,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { writePack, type Body, type Picture } from '../shared/watchHead';
+import {
+  bodyList,
+  changedArea,
+  ENTRIES,
+  LOOP,
+  STEPS,
+  writePack,
+  type Body,
+  type HeadPose,
+  type Picture,
+} from '../shared/watchHead';
 
 const picture = (x: number, y: number, w: number, h: number, seed: number): Picture => ({
   x,
@@ -78,5 +88,67 @@ describe('writePack', () => {
       fs.writeFileSync(file, pack);
     }
     expect(fs.readFileSync(file).equals(pack)).toBe(true);
+  });
+});
+
+describe('bodyList', () => {
+  const list = bodyList();
+  const pose = (i: number) => list[i]!.pose;
+  const KEYS = ['yaw', 'roll', 'breath', 'gazeX', 'gazeY'] as const;
+  const gap = (a: HeadPose, b: HeadPose) => Math.max(...KEYS.map((k) => Math.abs(a[k] - b[k])));
+
+  it('has 220 bodies, with moods only while idle', () => {
+    expect(list).toHaveLength(220);
+    expect(list.map((b) => b.moods)).toEqual(list.map((_, i) => i < LOOP));
+  });
+
+  it.each([0, 60, 120])('closes the loop that starts at %i without a jump', (start) => {
+    const steps = Array.from({ length: LOOP - 1 }, (_, i) => gap(pose(start + i), pose(start + i + 1)));
+    expect(gap(pose(start + LOOP - 1), pose(start))).toBeLessThanOrEqual(2 * Math.max(...steps));
+    expect(Math.max(...steps)).toBeGreaterThan(0);
+  });
+
+  it('gives every loop the same sway', () => {
+    for (let i = 0; i < LOOP; i++) {
+      expect(pose(60 + i).roll - pose(i).roll).toBeCloseTo(0.08);
+      expect(pose(60 + i).yaw).toBeCloseTo(pose(i).yaw);
+      expect(pose(120 + i).yaw - pose(i).yaw).toBeCloseTo(0.15);
+      expect(pose(120 + i).gazeX).not.toBe(pose(i).gazeX);
+    }
+  });
+
+  it.each([
+    ['listening', 60, 180, 0.08],
+    ['thinking', 120, 200, 0.15],
+  ])('moves smoothly from idle to %s', (_name, loop, first, whole) => {
+    ENTRIES.forEach((entry, e) => {
+      const at = first + e * STEPS;
+      const path = [pose(entry), ...Array.from({ length: STEPS }, (_, s) => pose(at + s)), pose(loop + entry + STEPS)];
+      for (let i = 1; i < path.length; i++) {
+        const moved = Math.max(Math.abs(path[i]!.yaw - path[i - 1]!.yaw), Math.abs(path[i]!.roll - path[i - 1]!.roll));
+        expect(moved).toBeLessThan(whole * 0.4);
+      }
+    });
+  });
+});
+
+describe('changedArea', () => {
+  const blank = () => new Uint16Array(8 * 6);
+
+  it('boxes only what differs between the given rows', () => {
+    const now = blank();
+    now[1 * 8 + 2] = 5;
+    now[2 * 8 + 4] = 6;
+    now[5 * 8 + 7] = 7;
+    const top = changedArea(blank(), now, SIZE, 0, 4);
+    expect([top.x, top.y, top.w, top.h]).toEqual([2, 1, 3, 2]);
+    expect([...top.pixels]).toEqual([5, 0, 0, 0, 0, 6]);
+    const bottom = changedArea(blank(), now, SIZE, 4, 6);
+    expect([bottom.x, bottom.y, bottom.w, bottom.h]).toEqual([7, 5, 1, 1]);
+  });
+
+  it('is one unchanged pixel when nothing differs', () => {
+    const area = changedArea(blank(), blank(), SIZE, 4, 6);
+    expect([area.x, area.y, area.w, area.h]).toEqual([0, 4, 1, 1]);
   });
 });
