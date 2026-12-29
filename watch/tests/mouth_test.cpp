@@ -41,6 +41,26 @@ int main() {
     Mouth mouth;
     for (uint32_t now = 0; now < 5000; now += kFrameMs) CHECK(mouth.shape(0.0005f, now) == 0);
   }
+  for (const float noise : {0.001f, 0.005f, 0.05f}) {  // steady_noise_stays_shut: a fan, uneven as real ones are
+    Mouth mouth;
+    for (uint32_t now = 0, i = 0; now < 8000; now += kFrameMs, i++) {
+      CHECK(mouth.shape(noise * (1 + 0.3f * std::sin(i * 1.7f)), now) == 0);
+    }
+  }
+  {  // noise_after_speech_shuts: in a noisy room she talks, and closes her mouth in the pause
+    Mouth mouth;
+    uint32_t now = 0;
+    int counts[4] = {};
+    for (; now < 4000; now += kFrameMs) {
+      const float wave = 0.5f - 0.5f * std::cos(now * 0.0251f);
+      counts[mouth.shape(0.005f + 0.1f * wave * wave, now)]++;
+    }
+    for (int count : counts) CHECK(count >= 4);
+    for (const uint32_t pause = now; now < pause + 8000; now += kFrameMs) {
+      const int shape = mouth.shape(0.005f, now);
+      if (now > pause + 200) CHECK(shape == 0);
+    }
+  }
   {  // no_flicker: a level hovering on any boundary
     for (int percent = 5; percent < 100; percent++) {
       Mouth mouth;
@@ -68,7 +88,8 @@ int main() {
     Mouth mouth;
     mouth.shape(0.5f, 0);
     mouth.reset();
-    CHECK(mouth.shape(0.02f, 100) == 3);
+    mouth.shape(0.0005f, 100);
+    CHECK(mouth.shape(0.02f, 166) == 3);
   }
   return failures != 0;
 }

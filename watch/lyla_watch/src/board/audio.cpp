@@ -199,7 +199,7 @@ bool playStart(const int16_t* mono, size_t count) {
   playing = mono;
   playingCount = count;
   playingAt = 0;
-  level = 0;
+  level = loudness(mono, std::min(count, kBlock));
   drainBlocks = kDrainBlocks;
   digitalWrite(PIN_AMP, HIGH);
   state = AudioState::Playing;

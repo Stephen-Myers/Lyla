@@ -10,7 +10,9 @@ class Mouth {
   void reset() { *this = Mouth(); }
 
  private:
-  float peak_ = 0;  // how loud it has been lately
+  bool started_ = false;
+  float peak_ = 0;   // how loud it has been lately
+  float noise_ = 0;  // how quiet it gets between words
   uint32_t at_ = 0;
   int shape_ = 0;
 };

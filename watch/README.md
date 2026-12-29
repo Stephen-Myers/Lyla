@@ -41,8 +41,8 @@ npm run watch:head -- --model "$env:APPDATA\lyla\avatar\avatar.vrm" --port COM3
 
 That is the model the desktop app uses. Without `--port` it only draws; look at
 `watch/.build/head-preview.png` first if you like. `--zoom 120` brings her closer, `--up 5` moves her
-up 5 cm. The model needs the `blink` and `aa` expressions; if a mood is missing, she looks neutral
-for that one.
+up 5 cm. The model needs working `blink` and `aa` expressions; if a mood is missing or empty, she looks
+neutral for that one. A model that asks for anything outside its own file is refused.
 
 ## Talking to it over USB
 
@@ -94,8 +94,8 @@ Tick a line only after seeing it on the current firmware.
 - [x] An alarm rings while she moves
 - [x] With her pictures cut off halfway, or erased at the start: `head` says `none`, and sound and recording work
 - [x] 10 sleep and wake cycles in a row, then `head` again
-- [x] `head` reports an open mouth during `tone` and a shut one after it
 - [ ] She looks right: idle, listening, thinking, and in every mood, with no jumps
 - [ ] The time and her words are easy to read over her
+- [ ] `head` reports a mouth above 0 after playing back speech (a `tone` is steady, so it counts as noise and she stays shut)
 - [ ] Tap, talk: she tilts her head, then her mouth moves with the playback, without gaps in the sound
 - [ ] She comes back after the screen was off, and after sleeping on battery

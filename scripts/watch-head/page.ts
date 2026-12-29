@@ -173,14 +173,17 @@ function savePreview(tiles: [string, Uint16Array][], file: string): void {
 async function run(job: Job): Promise<string> {
   const say = (text: string) => ipcRenderer.send('say', text);
   const vrm = await loadVrm(job.model);
-  for (const name of ['blink', 'aa']) {
-    if (!vrm.expressionManager?.getExpression(name)) throw new Error(`This model has no "${name}" expression`);
-  }
-  for (const mood of MOODS.slice(1)) {
-    if (!vrm.expressionManager!.getExpression(mood)) say(`Warning: this model has no "${mood}" expression; she will look neutral instead`);
-  }
+  if (!vrm.expressionManager) throw new Error('This model has no expressions');
   const draw = studio(vrm, job);
   const list = bodyList();
+  // Models can have an expression that is there but empty, so look at what each one does.
+  const plain = draw(list[0]!.pose, NEUTRAL);
+  const works = (face: Partial<Face>) => draw(list[0]!.pose, { ...NEUTRAL, ...face }).some((v, i) => v !== plain[i]);
+  if (!works({ lid: 2 })) throw new Error('This model has no working "blink" expression');
+  if (!works({ mouth: 3 })) throw new Error('This model has no working "aa" expression');
+  MOODS.forEach((name, mood) => {
+    if (mood && !works({ mood })) say(`Warning: this model has no working "${name}" expression; she will look neutral instead`);
+  });
   const tiles: [string, Uint16Array][] = [];
   let worst = 0;
   const bodies: Body[] = list.map(({ pose, moods }, index) => {
