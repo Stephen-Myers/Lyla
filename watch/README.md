@@ -143,15 +143,17 @@ With the real Lyla (2026-12-29). Tick a line only after seeing it:
 - [x] Tap while she speaks: she stops at once
 - [x] Something needing confirmation: answered once on the watch, once on the PC
 - [x] Watch muted: the words appear without sound. The same with ElevenLabs off
-- [ ] Lyla closed: the watch says there is no connection
+- [x] Lyla closed: the watch says there is no connection
 - [ ] The words and the 12-hour time are easy to read
 - [ ] The time from the end of speech to her first word
-- [ ] Ask on the PC about something said on the watch
-- [ ] Type on the PC while she speaks on the watch
+- [x] Ask on the PC about something said on the watch
+- [x] Type on the PC while she speaks on the watch
 - [ ] PC muted, and a fullscreen game: she still speaks on the watch
-- [ ] A confirmation nobody answers, and one too long for the screen: Confirm appears only after scrolling to the end
+- [x] A confirmation nobody answers
+- [ ] A confirmation too long for the screen: Confirm appears only after scrolling to the end
 - [ ] Speech-to-text off: she says what is missing
-- [ ] Wi-Fi switched off mid-reply, and again while she thinks; PC asleep
+- [x] Wi-Fi switched off mid-reply
+- [ ] Wi-Fi switched off while she thinks; PC asleep
 - [ ] An alarm while she answers, silenced with a tap, and one while asleep
 - [x] 71 minutes of light use on battery: 100 % → 78 % by the gauge. The first 6 minutes, mostly talking, took 6 %.
   The watch slept 57 of the 71 minutes; its longest sleep, 32 minutes, took 6 % (4024 mV after 10 minutes, 4014 mV after 30)
