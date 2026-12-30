@@ -134,18 +134,24 @@ Done with a stand-in for Lyla on the PC (2026-12-29), over real Wi-Fi:
 - [x] Asking again, the screen off, and an alarm in the middle of an answer
 - [x] 8 sleep and wake cycles, connected again about 3.5 s after each
 
-Still to do with the real Lyla. Tick a line only after seeing it:
+With the real Lyla (2026-12-29). Tick a line only after seeing it:
 
-- [ ] Set up from Settings → Watch; the watch shows `PC`
-- [ ] Ask something: her answer comes from the watch, not the PC, and both sides are in the PC's chat. Note the time from the end of speech to her first word
-- [ ] Her voice is loud enough and clear at the top volume; the words are easy to read
-- [ ] Ask on the watch about something said on the PC, and the other way round
-- [ ] Tap while she speaks; type on the PC while she speaks on the watch
+- [x] Set up from Settings → Watch, and connected
+- [x] Ask something: her answer comes from the watch, not the PC
+- [x] Her voice is loud enough and clear at the top volume
+- [x] Ask on the watch about something said on the PC
+- [x] Tap while she speaks: she stops at once
+- [x] Something needing confirmation: answered once on the watch, once on the PC
+- [x] Watch muted: the words appear without sound. The same with ElevenLabs off
+- [x] Lyla closed: the watch says there is no connection
+- [ ] The words and the 12-hour time are easy to read
+- [ ] The time from the end of speech to her first word
+- [ ] Ask on the PC about something said on the watch
+- [ ] Type on the PC while she speaks on the watch
 - [ ] PC muted, and a fullscreen game: she still speaks on the watch
-- [ ] A confirmation too long for the screen: Confirm appears only after scrolling to the end
-- [ ] Something needing confirmation: answer once on the watch, once on the PC, and once by not answering
-- [ ] Watch muted, and ElevenLabs off: the words appear. Speech-to-text off: she says what is missing
-- [ ] Wi-Fi switched off mid-reply, and again while she thinks; Lyla closed; PC asleep
-- [ ] An alarm while she answers, and one while asleep
+- [ ] A confirmation nobody answers, and one too long for the screen: Confirm appears only after scrolling to the end
+- [ ] Speech-to-text off: she says what is missing
+- [ ] Wi-Fi switched off mid-reply, and again while she thinks; PC asleep
+- [ ] An alarm while she answers, silenced with a tap, and one while asleep
 - [ ] One hour of normal use and one hour asleep on battery, by voltage
 - [ ] Forget watch: it can no longer connect
