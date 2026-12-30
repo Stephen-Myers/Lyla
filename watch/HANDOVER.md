@@ -18,7 +18,7 @@ Written 2026-12-28 on the laptop and updated 2026-12-29 after building stage 3 t
 | 1. Screen, touch, sound, clock, battery, sleep | Done, tested on the watch, merged to `main` |
 | 2. Her head | Done, tested on the watch with a stand-in model, merged to `main` |
 | 12-hour time on the watch | Done, on the watch, easy to read |
-| 3. Talking through the PC | Done. Built on `watch-stage-3` from [its plan](../docs/superpowers/plans/2026-12-28-watch-stage-3-talking-through-the-pc.md), whose three decisions the user approved. Tested by the user with the real Lyla on the laptop; only an unbroken hour asleep was skipped |
+| 3. Talking through the PC | Done, merged to `main` on the laptop on 2026-12-29. Built from [its plan](../docs/superpowers/plans/2026-12-28-watch-stage-3-talking-through-the-pc.md), whose three decisions the user approved. Tested by the user with the real Lyla on the laptop; only an unbroken hour asleep was skipped |
 | 4. Apps | [Outline](../docs/superpowers/plans/2026-12-28-watch-stage-4-apps-outline.md) |
 | 5. Away mode | [Outline](../docs/superpowers/plans/2026-12-28-watch-stage-5-away-mode-outline.md) |
 
@@ -34,7 +34,10 @@ From the repository folder:
 git fetch origin
 ```
 ```powershell
-git switch watch-stage-3
+git switch main
+```
+```powershell
+git pull
 ```
 ```powershell
 npm ci
