@@ -6,9 +6,11 @@ import {
   globalShortcut,
   net,
   protocol,
+  safeStorage,
   shell,
 } from 'electron';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { LylaAssistant } from '../../core/assistant';
@@ -37,12 +39,16 @@ import { avatarModelPath, avatarStamp, installAvatarFile, readAvatarModel } from
 import { startCompanion, type Companion } from './companion';
 import { startUpdater } from './updater';
 import { createPushToTalk } from './pushToTalk';
+import { createWatch, type Watch } from './watch';
+import { isPrivateAddress, startWatchServer } from './watch/server';
+import { windowsUsb } from './watch/usb';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 let mainWindow: BrowserWindow | null = null;
 let assistant: LylaAssistant | null = null;
 let companion: Companion | null = null;
+let watch: Watch | null = null;
 let pushToTalk: ReturnType<typeof createPushToTalk> | null = null;
 
 const isDev = !app.isPackaged;
@@ -308,10 +314,43 @@ function applyConfig(partial: Partial<LylaConfig>): LylaConfig {
   return next;
 }
 
+/** Where the watch may find this PC, the likeliest first. */
+function homeAddresses(): string[] {
+  return Object.values(os.networkInterfaces())
+    .flatMap((all) => all ?? [])
+    .filter((a) => a.family === 'IPv4' && !a.internal && isPrivateAddress(a.address) && !a.address.startsWith('169.254.'))
+    .map((a) => a.address)
+    .sort((a, b) => Number(b.startsWith('192.168.')) - Number(a.startsWith('192.168.')));
+}
+
+function startWatch(instance: LylaAssistant): Watch {
+  const made = createWatch({
+    file: path.join(app.getPath('userData'), 'watch-pairing.bin'),
+    box: { encrypt: (text) => safeStorage.encryptString(text), decrypt: (bytes) => safeStorage.decryptString(bytes) },
+    assistant: instance,
+    enabled: () => instance.getConfig().watch.enabled,
+    setEnabled: (on) => void applyConfig({ watch: { enabled: on } }),
+    changed: (status) => mainWindow?.webContents.send(IPC.WATCH_CHANGED, status),
+    usb: windowsUsb,
+    startServer: startWatchServer,
+    addresses: homeAddresses,
+    computer: os.hostname(),
+  });
+  ipcMain.handle(IPC.GET_WATCH, () => made.look());
+  ipcMain.handle(IPC.SET_WATCH_ENABLED, (_event, on: unknown) => made.setEnabled(on === true));
+  ipcMain.handle(IPC.SETUP_WATCH, (_event, wifi: { wifiName?: unknown; wifiPassword?: unknown } | undefined) =>
+    made.setup({ wifiName: String(wifi?.wifiName ?? ''), wifiPassword: String(wifi?.wifiPassword ?? '') }),
+  );
+  ipcMain.handle(IPC.FORGET_WATCH, () => made.forget());
+  void made.start();
+  return made;
+}
+
 function registerIpc(): void {
   ipcMain.handle(IPC.GET_CONFIG, () => assistant?.getConfig() ?? loadConfig());
 
-  ipcMain.handle(IPC.SET_CONFIG, (_event, partial: Partial<LylaConfig>) => {
+  ipcMain.handle(IPC.SET_CONFIG, (_event, { watch: _own, ...partial }: Partial<LylaConfig>) => {
+    // The watch has its own buttons, which act at once; Save would undo them with what it saw earlier.
     const next = applyConfig(partial);
     companion?.refresh();
     broadcast(IPC.AVATAR_CHANGED, avatarInfo());
@@ -564,6 +603,7 @@ app.whenReady().then(() => {
   assistant.start();
   registerIpc();
   createWindow();
+  watch = startWatch(assistant);
   keepListeningWhenHidden(assistant.getConfig());
   companion = startCompanion({
     preload: resolvePreloadPath(),
@@ -628,6 +668,7 @@ app.on('will-quit', () => {
   companion?.dispose();
   companion = null;
   pushToTalk?.dispose();
+  void watch?.stop();
   janitor?.stop();
   assistant?.stopServices();
   closeAllMemoryStores();

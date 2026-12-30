@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import tls from 'node:tls';
 import { mergeConfig } from '../config/defaults';
-import { PairingStore, type Pairing } from '../electron/main/watch/pairing';
+import { newPairing, PairingStore, type Pairing } from '../electron/main/watch/pairing';
 import { isPrivateAddress, startWatchServer, type WatchConnection, type WatchServer } from '../electron/main/watch/server';
 import { WatchSession, type WatchAssistant } from '../electron/main/watch/session';
 import type { Frame, FromWatch, ToWatch } from '../shared/watchLink';
@@ -31,17 +31,21 @@ describe('pairing', () => {
   it('makes a new secret each time and finds it again', () => {
     const store = new PairingStore(file, box);
     expect(store.load()).toBeNull();
-    const first = store.create();
+    const first = newPairing();
+    store.save(first);
     expect(first.id).toMatch(/^lyla-watch-[A-Za-z0-9]{8}$/);
     expect(first.key).toHaveLength(32);
     expect(new PairingStore(file, box).load()).toEqual(first);
-    const second = store.create();
+    const second = newPairing();
+    store.save(second);
     expect(second.key.equals(first.key)).toBe(false);
     expect(store.load()).toEqual(second);
   });
 
   it('never writes the secret as it is', () => {
-    const { key } = new PairingStore(file, box).create();
+    const pairing = newPairing();
+    const { key } = pairing;
+    new PairingStore(file, box).save(pairing);
     const saved = fs.readFileSync(file);
     expect(saved.includes(key)).toBe(false);
     expect(saved.toString('latin1')).not.toContain(key.toString('hex'));
@@ -49,7 +53,7 @@ describe('pairing', () => {
 
   it('forgets, and treats a damaged file as not paired', () => {
     const store = new PairingStore(file, box);
-    store.create();
+    store.save(newPairing());
     store.forget();
     expect(store.load()).toBeNull();
     expect(fs.existsSync(file)).toBe(false);
@@ -286,11 +290,11 @@ describe('one connected watch', () => {
   it('shares the sound of a sentence that is too long for the screen', () => {
     const { sent, ask, speak } = session();
     ask(1);
-    speak(`${'word '.repeat(100)}end.`, 10001);
+    speak(`${'word '.repeat(50)}end.`, 10001);
     const says = sent.filter((m) => 'type' in m && m.type === 'say') as Array<Extract<ToWatch, { type: 'say' }>>;
-    expect(says).toHaveLength(2);
-    expect(says.every((m) => m.text.length <= 300 && m.samples > 3000)).toBe(true);
-    expect(says[0]!.samples + says[1]!.samples).toBe(10001);
+    expect(says).toHaveLength(3);
+    expect(says.every((m) => m.text.length <= 110 && m.samples > 1000)).toBe(true);
+    expect(says.reduce((n, m) => n + m.samples, 0)).toBe(10001);
     expect(sounds(sent)).toBe(10001);
   });
 

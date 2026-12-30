@@ -67,6 +67,27 @@ export interface WatchConfig {
   enabled: boolean;
 }
 
+export interface WatchStatus {
+  enabled: boolean;
+  paired: boolean;
+  connected: boolean;
+  /** Plugged in, as far as Windows said last time. */
+  usb: boolean;
+  problem: string;
+}
+
+export interface WatchDetails extends WatchStatus {
+  /** What the watch has to do without. */
+  missing: '' | 'stt' | 'voice' | 'stt,voice';
+  /** The Wi-Fi this PC is on, exactly as it is spelled. */
+  wifiName: string;
+}
+
+export interface WatchResult {
+  ok: boolean;
+  message: string;
+}
+
 export interface PermissionConfig {
   computerControl: boolean;
   fileReading: boolean;
@@ -486,6 +507,12 @@ export const IPC = {
   AVATAR_CHANGED: 'lyla:avatar-changed',
   /** Main window → main → every window: mouth movement for the clip that just started playing. */
   AVATAR_CUE: 'lyla:avatar-cue',
+  GET_WATCH: 'lyla:get-watch',
+  SET_WATCH_ENABLED: 'lyla:set-watch-enabled',
+  SETUP_WATCH: 'lyla:setup-watch',
+  FORGET_WATCH: 'lyla:forget-watch',
+  /** Main → main window: the watch's status changed. */
+  WATCH_CHANGED: 'lyla:watch-changed',
 } as const;
 
 /** `source: 'hands-free'` marks clips push-to-talk didn't ask for, so they don't end a push-to-talk recording. */

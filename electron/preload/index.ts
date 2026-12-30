@@ -16,6 +16,9 @@ import {
   type SystemTelemetry,
   type UiMode,
   type VoiceClip,
+  type WatchDetails,
+  type WatchResult,
+  type WatchStatus,
 } from '../../shared/types';
 import type { AvatarCue, AvatarFraming, AvatarInfo } from '../../shared/avatar';
 
@@ -75,6 +78,12 @@ export interface LylaBridge {
   showMain: () => void;
   /** Same as the talk key: start or send a recording. */
   talkPress: () => void;
+  getWatch: () => Promise<WatchDetails>;
+  setWatchEnabled: (on: boolean) => Promise<void>;
+  /** Sends the plugged-in watch its Wi-Fi and a new pairing, and waits for it to connect. */
+  setupWatch: (wifi: { wifiName: string; wifiPassword: string }) => Promise<WatchResult>;
+  forgetWatch: () => Promise<WatchResult>;
+  onWatch: (cb: (status: WatchStatus) => void) => () => void;
 }
 
 export interface PluginInstallResult {
@@ -84,6 +93,15 @@ export interface PluginInstallResult {
 }
 
 const bridge: LylaBridge = {
+  getWatch: () => ipcRenderer.invoke(IPC.GET_WATCH),
+  setWatchEnabled: (on) => ipcRenderer.invoke(IPC.SET_WATCH_ENABLED, on),
+  setupWatch: (wifi) => ipcRenderer.invoke(IPC.SETUP_WATCH, wifi),
+  forgetWatch: () => ipcRenderer.invoke(IPC.FORGET_WATCH),
+  onWatch: (cb) => {
+    const listener = (_event: IpcRendererEvent, status: WatchStatus) => cb(status);
+    ipcRenderer.on(IPC.WATCH_CHANGED, listener);
+    return () => ipcRenderer.removeListener(IPC.WATCH_CHANGED, listener);
+  },
   getConfig: () => ipcRenderer.invoke(IPC.GET_CONFIG),
   setConfig: (partial) => ipcRenderer.invoke(IPC.SET_CONFIG, partial),
   getSnapshot: () => ipcRenderer.invoke(IPC.GET_SNAPSHOT),

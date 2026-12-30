@@ -14,6 +14,8 @@ export type WatchAssistant = Pick<
 
 /** Sound sent but not yet played: ten seconds, a little less than the watch can hold. */
 const AHEAD = 160000;
+/** What fits on the watch under her face while she says it. Words without a voice can be scrolled. */
+const MAX_CAPTION = 110;
 
 type Ask = Extract<FromWatch, { type: 'ask' }>;
 
@@ -145,7 +147,7 @@ export class WatchSession {
     const bytes = Buffer.from(payload.base64, 'base64');
     const samples = Math.floor(bytes.length / 2);
     const mood = moodFromText(payload.text) ?? '';
-    const parts = splitText(stripVoiceTags(payload.text), MAX_TEXT);
+    const parts = splitText(stripVoiceTags(payload.text), samples ? MAX_CAPTION : MAX_TEXT);
     if (!parts.length) parts.push('');
     // Each part of a long sentence gets its share of the sound, so the words change while she speaks.
     const letters = parts.reduce((n, part) => n + part.length, 0) || 1;

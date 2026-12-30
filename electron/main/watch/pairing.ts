@@ -11,6 +11,11 @@ export interface Pairing {
 
 const saved = z.object({ id: z.string().min(1).max(40), key: z.string().regex(/^[0-9a-f]{64}$/) });
 
+export function newPairing(): Pairing {
+  const letters = nanoid(40).replace(/[^A-Za-z0-9]/g, '').slice(0, 8).padEnd(8, '0');
+  return { id: `lyla-watch-${letters}`, key: randomBytes(32) };
+}
+
 /** Keeps the secret apart from the settings, which every window can read. */
 export class PairingStore {
   private known: Pairing | null | undefined;
@@ -32,12 +37,9 @@ export class PairingStore {
   }
 
   /** Replaces any earlier pairing: the watch that had it can no longer connect. */
-  create(): Pairing {
-    const letters = nanoid(40).replace(/[^A-Za-z0-9]/g, '').slice(0, 8).padEnd(8, '0');
-    const pairing = { id: `lyla-watch-${letters}`, key: randomBytes(32) };
+  save(pairing: Pairing): void {
     fs.writeFileSync(this.file, this.box.encrypt(JSON.stringify({ id: pairing.id, key: pairing.key.toString('hex') })));
     this.known = pairing;
-    return pairing;
   }
 
   forget(): void {

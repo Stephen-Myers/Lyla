@@ -15,6 +15,7 @@ import type {
 import type { LoadedPlugin } from '../plugins';
 import { PluginsSection } from './PluginsSection';
 import { StorageSection } from './StorageSection';
+import { WatchSection } from './WatchSection';
 import { UsageSection } from './UsageSection';
 import { DEFAULT_MODELS, modelLooksInvalidForProvider } from '../../../config/llmDefaults';
 
@@ -482,6 +483,8 @@ export function SettingsModal({
 
             </div>
           </details>
+          <WatchSection />
+
           <details className="settings-bubble">
             <summary>Vision</summary>
             <div className="settings-grid">
