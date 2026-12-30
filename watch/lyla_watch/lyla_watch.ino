@@ -30,6 +30,8 @@
 
 static PowerState power(0);
 static std::atomic<bool> buttonReleased{false}, buttonDown{false};  // kept by buttonTask
+static std::atomic<uint32_t> presses{0};                            // for "status", as is `touches`
+static uint32_t touches = 0;
 static CommandReader commands;
 static AlarmBell bell;
 static TouchGate touchGate;
@@ -65,7 +67,10 @@ static void startPart(const char* name, bool ok) {
 static void buttonTask(void*) {
   Button button;
   for (;;) {
-    if (button.update(digitalRead(PIN_POWER_BUTTON) == HIGH, millis())) buttonReleased = true;
+    if (button.update(digitalRead(PIN_POWER_BUTTON) == HIGH, millis())) {
+      buttonReleased = true;
+      presses++;
+    }
     buttonDown = button.down();
     vTaskDelay(pdMS_TO_TICKS(5));
   }
@@ -80,6 +85,7 @@ static void readTouch(lv_indev_t*, lv_indev_data_t* data) {
     data->point.x = x;
     data->point.y = y;
     touched = true;
+    if (!down) touches++;
     if (!down && touchReportUntil) {
       Serial.printf("ok touch %d %d\n", x, y);
       touchReportUntil = 0;
@@ -168,7 +174,10 @@ static void runTurn(bool screenOff, bool alarm) {
     if (voicePlaying) audioStop();
     voicePlaying = false;
   }
-  if (act.cancel) pc.cancel();
+  if (act.cancel) {
+    pc.cancel();
+    pretend = false;
+  }
   if (act.record) {
     pc.listen();
     recordingSince = in.now;
@@ -346,9 +355,10 @@ static void runCommand(const Command& c) {
     WallTime now{};
     const bool valid = rtcRead(now);
     const SleepStats slept = sleepStats();
-    Serial.printf("ok status time=%02d:%02d:%02d date=%s battery=%s usb=%d screen=%d sleeps=%lu slept=%lus parts=%s\n",
+    Serial.printf("ok status time=%02d:%02d:%02d date=%s battery=%s usb=%d screen=%d sleeps=%lu slept=%lus touches=%lu presses=%lu parts=%s\n",
                   now.hour, now.minute, now.second, dateText(now, valid).c_str(),
                   batteryText(battery.present, battery.percent, battery.charging).c_str(), battery.usbPower, screenOn, slept.times, slept.seconds,
+                  touches, presses.load(),
                   parts.c_str());
   } else if (c.name == "drain") {
     const SleepStats s = sleepStats();
@@ -373,6 +383,8 @@ static void runCommand(const Command& c) {
     Serial.println(mood >= 0 ? "ok mood" : "err mood");
   } else if (c.name == "sleep-usb") {
     stopSound();
+    pc.want(false);
+    while (!pc.resting()) delay(5);
     Serial.println("ok sleep-usb");
     Serial.flush();
     delay(100);

@@ -50,7 +50,7 @@ static TaskHandle_t task = nullptr;
 static NetworkClientSecure* client = nullptr;
 static LinkReader* reader = nullptr;
 static bool connected = false, welcomed = false;
-static uint32_t heardAt = 0, saidAt = 0, playedAt = 0;
+static uint32_t heardAt = 0, pingAt = 0, playedAt = 0;
 static std::vector<int16_t> held;  // sound the speaker has no room for yet
 static size_t heldFrom = 0;
 static uint8_t arrived[1024];  // read, but not looked at yet
@@ -79,7 +79,6 @@ static bool write(const void* data, size_t size) {
     bytes += sent;
     size -= sent;
   }
-  saidAt = millis();
   return true;
 }
 
@@ -226,14 +225,14 @@ static bool sendPlayed() {
   return say(JsonLine("played").add("turn", static_cast<long>(of)).add("samples", static_cast<long>(count)).done());
 }
 
-/// One round of talking with the PC. False when the connection is over.
-static bool talk() {
+/// One round of talking with the PC. Null, or why the connection is over.
+static const char* talk() {
   bool room = playHeld();
   for (int reads = 0; room && reads < kReadsAtOnce;) {
     if (arrivedAt == arrivedCount) {
       if (client->available() <= 0) break;
       const int count = client->read(arrived, sizeof arrived);
-      if (count <= 0) return false;
+      if (count <= 0) return "reading failed";
       arrivedCount = count;
       arrivedAt = 0;
       heardAt = millis();
@@ -242,23 +241,27 @@ static bool talk() {
     // What follows a frame of sound waits until the speaker has taken that.
     while (room && arrivedAt < arrivedCount) {
       const bool whole = reader->feed(arrived[arrivedAt++]);
-      if (reader->broken() || (whole && !receive(reader->frame()))) return false;
+      if (reader->broken() || (whole && !receive(reader->frame()))) return "it sent something wrong";
       if (whole) room = playHeld();
     }
   }
   if (!room) heardAt = millis();  // it may well have said something: we aren't looking
-  if (millis() - heardAt >= kSilenceMs) return false;
+  if (millis() - heardAt >= kSilenceMs) return "it went silent";
   std::vector<std::string> now;
   if (welcomed) {
     std::lock_guard<std::mutex> hold(lock);
     now.swap(outbox);
   }
   for (const std::string& json : now) {
-    if (!say(json)) return false;
+    if (!say(json)) return "sending failed";
   }
-  if (welcomed && (!sendQuestion() || !sendPlayed())) return false;
-  if (welcomed && millis() - saidAt >= kPingMs && !say(JsonLine("ping").done())) return false;
-  return client->connected();
+  if (welcomed && (!sendQuestion() || !sendPlayed())) return "sending failed";
+  // Always, however much else is said: only a ping gets an answer.
+  if (welcomed && millis() - pingAt >= kPingMs) {
+    pingAt = millis();
+    if (!say(JsonLine("ping").done())) return "sending failed";
+  }
+  return client->connected() ? nullptr : "it was closed";
 }
 
 static bool connectTo(const IPAddress& to, int port) {
@@ -367,7 +370,8 @@ static void linkTask(void*) {
       vTaskDelay(pdMS_TO_TICKS(20));
       continue;
     }
-    if (!talk()) {
+    if (const char* why = talk()) {
+      Serial.printf("ok link lost: %s\n", why);
       hangUp();
       retryAt = millis() + kFirstRetryMs;
     }
