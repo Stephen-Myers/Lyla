@@ -36,7 +36,7 @@
 3. **Alarms, Timer, Stopwatch.** The clock chip holds one alarm: always set it to the next one due, and set it again after every change, ring and restart. Repeat days, snooze, several due in the same minute, one that came due while the watch was off, and the clock being changed. Replaces the test-only `wake-in`.
 4. **App screens and keyboard:** the app list, one screen per app, back by swiping, LVGL's keyboard. Try one app with the user before doing the rest.
 5. **Weather and Steps.** Open-Meteo is a public service: send only the place, rounded to about 10 km, and say so on the page. Show how old the weather is. Steps from the motion chip, tested on recorded movements, reset at midnight.
-6. **Settings app:** volume, mute, brightness, screen time, Wi-Fi state, storage left. Takes over stage 3's swipe-down panel or keeps it as a shortcut.
+6. **Settings app:** volume, mute, brightness, screen time, text color (asked for on 2026-12-29: another model may make her words hard to read), Wi-Fi state, storage left. Takes over stage 3's swipe-down panel or keeps it as a shortcut.
 7. **Her tools:** `tools/watch.ts`. The PC sends one action, the watch does it, saves it, shows it, and returns the real result. New messages on the stage 3 link: `do {id, app, action, ...}` and `did {id, ok, text}`. An id the watch has already done returns its first result instead of doing it twice. No answer within 10 s means "I don't know whether that was saved", never "done". The tools exist only while the watch is connected, for turns from the PC as well as the watch.
 8. **The whole thing with the user:** a list of checks like stage 3's, including pulling the power while saving, and an alarm during a turn.
 
@@ -49,6 +49,7 @@
 
 ## Watch out for
 
+- The watch gets the time only when it is set up, so it misses later time zone and daylight saving changes. The PC could send it at every connection.
 - Stage 3's reader takes only flat messages. Keep `do` flat; lists come back from the watch as text.
 - What she reads from notes goes to the chat model. Text inside a note is data, not an instruction to her.
 - `userdata` is marked `spiffs` in `partitions.csv`. LittleFS can use it by name; check this first.

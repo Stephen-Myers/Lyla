@@ -144,7 +144,7 @@ With the real Lyla (2026-12-29). Tick a line only after seeing it:
 - [x] Something needing confirmation: answered once on the watch, once on the PC
 - [x] Watch muted: the words appear without sound. The same with ElevenLabs off
 - [x] Lyla closed: the watch says there is no connection
-- [ ] The words and the 12-hour time are easy to read
+- [x] The words and the 12-hour time are easy to read
 - [x] The time from the end of speech to her first word: about 8 seconds for a two-sentence answer
 - [x] Ask on the PC about something said on the watch
 - [x] Type on the PC while she speaks on the watch
@@ -159,4 +159,4 @@ With the real Lyla (2026-12-29). Tick a line only after seeing it:
   The watch slept 57 of the 71 minutes; its longest sleep, 32 minutes, took 6 % (4024 mV after 10 minutes, 4014 mV after 30)
 - [ ] One unbroken hour asleep on battery, by voltage
 - [x] Forget watch: it can no longer connect
-- [ ] Set up again after Forget watch, and connected
+- [x] Set up again after Forget watch, and connected
