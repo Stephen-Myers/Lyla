@@ -30,6 +30,16 @@
 7. **Automation** — reminders, schedules, proactive levels
 8. **Hardening** — security review, performance, broader tests
 
+## The watch
+
+`electron/main/watch` listens on port 47820 while a watch is paired and allowed. TLS 1.2 with a shared
+secret (PSK) proves both sides; only private addresses are accepted, one watch at a time. Frames are a
+4-byte length, a kind byte, then flat JSON or 16 kHz mono sound.
+
+A question from the watch goes through the same assistant, chat and permissions as one from the PC. A turn
+remembers where it came from, so its sound goes to the watch and not to the PC. The program on the watch
+is in [watch/](../watch/README.md).
+
 ## Security defaults
 
 - Computer control + web: on

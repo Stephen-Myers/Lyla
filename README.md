@@ -128,6 +128,10 @@ To swap the orb for a 3D character, choose a `.vrm` file under **Settings → Co
 
 The tray icon has Open, Show overlay, Mute, Pause vision, Do Not Disturb, and Quit. Closing the main window quits LYLA completely. LYLA never starts on its own at login.
 
+### Watch
+
+LYLA can also live on a [Waveshare ESP32-S3-Touch-AMOLED-2.06 watch](watch/README.md): tap her, talk, and the answer plays on your wrist. The watch talks only to this PC over your home Wi-Fi, so LYLA must be open. Put the program on the watch first, then plug it in and use **Settings → Watch**. Questions asked there join the same chat, and anything that needs your OK can be answered on either one.
+
 ### Speaking up on her own
 
 LYLA can make a short remark when you switch apps, work on one thing for a long time, hit an error, or come back to the PC. A local Ollama model (`gemma4:12b` by default) may glance at the screen to decide whether it's worth saying anything, and that screenshot goes only to Ollama. If the answer is yes, your chat model writes the remark from a one-line description.
@@ -177,6 +181,7 @@ tasks/             Placeholder for later scheduling and automations
 config/            Defaults and persistent settings
 shared/            IPC and shared types
 src/ui/            Holographic React interface
+watch/             The program for the watch, and the tools that build and install it
 tests/             Automated tests
 ```
 
@@ -190,6 +195,7 @@ tests/             Automated tests
 
 ## Privacy
 
+- The watch connection is off until you set up a watch. It accepts only that watch, only from your own network, and is encrypted. The secret is kept encrypted on this PC. The watch holds your Wi-Fi password, but none of your API keys. It listens only after you tap it.
 - Settings and memory live in `%APPDATA%/lyla` (`lyla-config.json` and `memory/lyla.db`). Each API key is sent only to the service it belongs to.
 - Conversations are saved in the memory database. They are not written to logs unless conversation logging is turned on.
 - With a cloud provider, your messages, the memories she uses, and any screenshots you ask her to read go to that provider. Text she speaks goes to ElevenLabs, and voice recordings go to the speech-to-text server you set.

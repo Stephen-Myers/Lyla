@@ -17,18 +17,33 @@ version **3.3.11**, in `watch/.arduino`, so updating packages in the IDE doesn't
 | `npm run watch:test` | Runs the logic tests on the PC (fetches the Zig compiler the first time; needs `uv`) |
 
 The first build takes about ten minutes, because it compiles the graphics library. Later ones take
-about half a minute, or a few minutes after adding a library or running `watch:setup` with changes. If the watch gets no COM port, try
+about a minute, but five or six whenever a source file was added, because the tool then starts over. If the watch gets no COM port, try
 another USB cable, then hold BOOT while turning it on.
 
-## What it does now (stage 2)
+## What it does now (stage 3)
 
 - Shows Lyla's head and shoulders behind the time, date and battery. She sways, breathes and blinks.
   Without her pictures, or if they are damaged, a blue orb takes her place.
-- Tap her and talk; she tilts her head to listen. Tap again (or wait 5 s) to hear yourself, and her
-  mouth moves with the sound; tap to stop.
+- Tap her and talk. She tilts her head to listen, stops by herself 0.8 s after you do, and asks Lyla on
+  your PC. The answer plays on the watch, with the words below her. Tap while she talks to ask something else.
+- When Lyla wants a yes or no, the watch asks too. Answer in either place.
+- Swipe down for her volume, for switching her voice off (she then writes), and for the connection in words.
+- `PC` beside the battery means connected, `OFF` means not. Wi-Fi is on only while the screen is.
+- Until it is set up, it plays back what you say instead.
 - The screen turns off after 15 s. The power button or an alarm wakes it. On battery, the chip
   sleeps too, and plugging in USB also wakes it within about 3 s.
 - On USB power the chip stays awake, so the serial connection keeps working.
+
+## Setting it up
+
+Plug the watch into the PC and open Lyla's Settings → Watch. Enter the Wi-Fi password and press **Set up**.
+The watch gets the time, the Wi-Fi and a new secret that only it and this PC know. It keeps no other keys.
+
+- It needs a 2.4 GHz Wi-Fi, the same network as the PC.
+- If Windows asks about the firewall, allow private networks only. The Wi-Fi must be set to Private in Windows.
+- Setting up another watch, or this one again, replaces the secret. One watch at a time.
+- **Forget watch** cuts it off. With the watch plugged in, that also clears its Wi-Fi password. Someone who
+  finds a lost watch could read that password from it, so forget it on the PC and change the Wi-Fi password.
 
 ## Her pictures
 
@@ -64,6 +79,13 @@ neutral for that one. A model that asks for anything outside its own file is ref
 | `wake-in 60` | Sets the clock's alarm 60 s ahead (10 to 3600) |
 | `flashcheck` | Tests storage above 16 MB, in the last 4 KB, which her pictures never use |
 | `head` | Since the last time you asked: pictures a second, the longest one stayed, and how wide her mouth opened (0 to 3) |
+| `link` | Whether it is set up, on Wi-Fi and connected, and how much memory was left at the tightest moment |
+| `turn` | Where the conversation is, how much has been heard, and the words showing |
+| `ask-test` | Asks with one second of whatever the microphone hears, speech or not |
+| `tap`, `screen-off` | As if you had tapped her, or pressed the button |
+| `say <text>`, `panel` | Shows words below her, or the swipe-down panel |
+| `volume 60`, `stream-test` | Sets her volume; plays two notes with a one-second gap and counts what was heard |
+| `wifi …`, `pair …`, `unpair` | What Settings → Watch sends. None is ever repeated back |
 | `pose thinking` | `idle`, `listening` or `thinking` |
 | `mood happy` | `neutral`, `happy`, `sad`, `angry`, `surprised` or `relaxed` |
 
@@ -101,3 +123,28 @@ Tick a line only after seeing it on the current firmware.
 - [x] Tap, talk: she tilts her head, then her mouth moves with the playback, without gaps in the sound (a
   `tone` is steady, so it counts as noise and her mouth stays shut)
 - [x] She comes back after the screen was off, and after sleeping on battery
+
+## Stage 3 checks on the watch
+
+Done with a stand-in for Lyla on the PC (2026-12-29), over real Wi-Fi:
+
+- [x] 32 questions in a row, all answered; the least free memory settles at 23 KB
+- [x] An answer of 65 seconds plays to the end without a gap
+- [x] The PC lost while recording (the question still goes through), thinking and answering; no PC at all
+- [x] Asking again, the screen off, and an alarm in the middle of an answer
+- [x] 8 sleep and wake cycles, connected again about 3.5 s after each
+
+Still to do with the real Lyla. Tick a line only after seeing it:
+
+- [ ] Set up from Settings → Watch; the watch shows `PC`
+- [ ] Ask something: her answer comes from the watch, not the PC, and both sides are in the PC's chat. Note the time from the end of speech to her first word
+- [ ] Her voice is loud enough and clear at the top volume; the words are easy to read
+- [ ] Ask on the watch about something said on the PC, and the other way round
+- [ ] Tap while she speaks; type on the PC while she speaks on the watch
+- [ ] PC muted, and a fullscreen game: she still speaks on the watch
+- [ ] Something needing confirmation: answer once on the watch, once on the PC, and once by not answering
+- [ ] Watch muted, and ElevenLabs off: the words appear. Speech-to-text off: she says what is missing
+- [ ] Wi-Fi switched off mid-reply, and again while she thinks; Lyla closed; PC asleep
+- [ ] An alarm while she answers, and one while asleep
+- [ ] One hour of normal use and one hour asleep on battery, by voltage
+- [ ] Forget watch: it can no longer connect
