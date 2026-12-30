@@ -150,13 +150,13 @@ With the real Lyla (2026-12-29). Tick a line only after seeing it:
 - [x] Type on the PC while she speaks on the watch
 - [x] PC muted, and a fullscreen game: she still speaks on the watch
 - [x] A confirmation nobody answers
-- [ ] A confirmation too long for the screen: Confirm appears only after scrolling to the end
+- [x] A confirmation too long for the screen: Confirm appears only after scrolling to the end
 - [x] Speech-to-text off: she says what is missing
 - [x] Wi-Fi switched off mid-reply
 - [x] Wi-Fi switched off while she thinks; PC asleep
-- [ ] An alarm while she answers, silenced with a tap, and one while asleep
+- [x] An alarm while she answers, silenced with a tap (she goes on in writing), and one while asleep on battery
 - [x] 71 minutes of light use on battery: 100 % → 78 % by the gauge. The first 6 minutes, mostly talking, took 6 %.
   The watch slept 57 of the 71 minutes; its longest sleep, 32 minutes, took 6 % (4024 mV after 10 minutes, 4014 mV after 30)
-- [ ] One unbroken hour asleep on battery, by voltage
+- [ ] One unbroken hour asleep on battery, by voltage (skipped by choice on 2026-12-29)
 - [x] Forget watch: it can no longer connect
 - [x] Set up again after Forget watch, and connected
