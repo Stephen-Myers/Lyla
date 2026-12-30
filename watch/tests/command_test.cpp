@@ -21,9 +21,9 @@ int main() {
   CHECK(c.size() == 1 && c[0].name == "ping" && c[0].arg.empty());
   CHECK(read("\n\r\n  \n").empty());
   CHECK(read("ping").empty());
-  c = read(std::string(128, 'a') + "\n");
+  c = read(std::string(256, 'a') + "\n");
   CHECK(c.size() == 1);
-  c = read(std::string(129, 'a') + "\nping\n");
+  c = read(std::string(257, 'a') + "\nping\n");
   CHECK(c.size() == 1 && c[0].name == "ping");
   return failures != 0;
 }

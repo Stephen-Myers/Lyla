@@ -149,6 +149,31 @@ static void everything(uint32_t from) {
     show.shown += 8;
     CHECK(show.next().mood == static_cast<int>(HeadMood::Sad));
   }
+  {  // only the idle pose has moods, so she lets go of one behind closed eyes before leaving it
+    Show show(from);
+    show.player.mood(HeadMood::Happy);
+    HeadFrame last = show.until(6);
+    CHECK(last.mood == static_cast<int>(HeadMood::Happy));
+    show.player.pose(HeadPose::Thinking);
+    int left = 0;
+    for (int i = 0; i < 120; i++) {
+      const HeadFrame frame = show.next();
+      CHECK(follows(last.body, frame.body));
+      if (frame.mood != last.mood) CHECK(frame.lid == 2);
+      if (frame.body >= 60) CHECK(frame.mood == 0);
+      if (frame.body < 60) left = i;
+      last = frame;
+    }
+    CHECK(left < 25 && last.body >= 120 && last.body < 180);
+    // Back again, and so is the mood, just as gently.
+    show.player.pose(HeadPose::Idle);
+    for (int i = 0; i < 120; i++) {
+      const HeadFrame frame = show.next();
+      if (frame.mood != last.mood) CHECK(frame.lid == 2 && frame.body < 60);
+      last = frame;
+    }
+    CHECK(last.mood == static_cast<int>(HeadMood::Happy));
+  }
   {  // mouth_moves_in_every_pose
     Show show(from);
     show.player.pose(HeadPose::Listening);

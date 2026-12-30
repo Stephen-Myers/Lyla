@@ -44,7 +44,7 @@ void HeadPlayer::stepBody() {
     // From a loop, only certain places have steps out of it.
     const bool idle = pose_ == HeadPose::Idle;
     const int from = idle ? place_ : place_ - kSteps;
-    if (from >= 0 && from % kEntryGap == 0) {
+    if (from >= 0 && from % kEntryGap == 0 && mood_ == 0) {
       entry_ = from / kEntryGap;
       stage_ = idle ? 0 : kSteps - 1;
       if (idle) pose_ = target_;
@@ -59,7 +59,7 @@ void HeadPlayer::stepEyes() {
   if (blink_ >= 0 && ++blink_ > 2) blink_ = -1;
   untilBlink_--;
   // A new mood waits for closed eyes, so ask for a blink now.
-  if (blink_ < 0 && (untilBlink_ <= 0 || mood_ != moodTarget_)) {
+  if (blink_ < 0 && (untilBlink_ <= 0 || mood_ != moodWanted())) {
     blink_ = 0;
     const int last = gap_;
     while (gap_ == last) {
@@ -70,7 +70,7 @@ void HeadPlayer::stepEyes() {
     }
     untilBlink_ = gap_;
   }
-  if (blink_ == 1) mood_ = moodTarget_;
+  if (blink_ == 1) mood_ = moodWanted();
 }
 
 int HeadPlayer::body() const {

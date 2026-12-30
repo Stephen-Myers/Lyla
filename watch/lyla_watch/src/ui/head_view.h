@@ -11,6 +11,8 @@ void headViewMood(HeadMood mood);
 void headViewMouth(int shape);
 /// Call often while the screen is on, before LVGL draws: shows the newest finished picture.
 void headViewRun();
+/// Shuts her mouth and waits for that picture, so that she isn't caught in mid-word when the screen returns.
+void headViewSettle();
 /// Stops or restarts the drawing. Once this returns, a stopped head no longer uses the flash.
 void headViewPause(bool paused);
 

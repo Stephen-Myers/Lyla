@@ -25,6 +25,8 @@ class HeadPlayer {
 
  private:
   void step();
+  /// The mood to show now: only the idle pose has pictures of moods.
+  int moodWanted() const { return pose_ == HeadPose::Idle && target_ == HeadPose::Idle ? moodTarget_ : 0; }
   void stepBody();
   void stepEyes();
   int body() const;

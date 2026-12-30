@@ -1,6 +1,6 @@
 #include "command.h"
 
-static constexpr size_t kMaxLine = 128;
+static constexpr size_t kMaxLine = 256;
 
 bool CommandReader::feed(char c, Command& out) {
   if (c == '\r') return false;

@@ -161,6 +161,20 @@ void headViewRun() {
   statsCount++;
 }
 
+void headViewSettle() {
+  if (!image || stopped || mouth == 0) return;
+  mouth = 0;
+  const uint32_t from = millis();
+  // One picture may already have been under way.
+  for (int pictures = 0; pictures < 2 && millis() - from < 400;) {
+    const uint32_t before = statsCount;
+    headViewRun();
+    if (statsCount != before) pictures++;
+    delay(2);
+  }
+  lv_refr_now(nullptr);
+}
+
 void headViewPause(bool paused) {
   if (!image || paused == stopped) return;
   stopped = paused;
