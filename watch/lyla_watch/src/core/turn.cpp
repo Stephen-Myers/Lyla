@@ -9,12 +9,17 @@ static constexpr uint32_t kConnectMs = 1500;    // for the PC to answer once the
 static constexpr uint32_t kChooseMs = 8000;     // for all of it
 static constexpr uint32_t kThinkingMs = 1000;   // a shorter silence is only a gap between sentences
 static constexpr uint32_t kSaidMs = 4000;       // how long her last words stay
+static constexpr uint32_t kApartMs = 6000;     // connecting after waking takes about 3.5 s; longer is a failure
 static constexpr uint32_t kReadMs = 3000, kReadLetterMs = 60;
 
 TurnActions Turn::update(const TurnInput& in) {
   TurnActions out;
   const uint32_t now = in.now;
   Phase& phase = view_.phase;
+
+  const bool apart = in.brain == BrainState::Connecting;  // Off: nobody is trying
+  if (apart && !apart_) apartAt_ = now;
+  apart_ = apart;
 
   if (in.screenOff || (in.alarm && phase == Phase::Recording)) {
     out.stopRecording = phase == Phase::Recording;
@@ -79,6 +84,10 @@ TurnActions Turn::update(const TurnInput& in) {
   }
 
   if (phase == Phase::Idle && !view_.words.empty() && now - wordsSince_ >= wordsFor_) view_.words.clear();
+  if (phase == Phase::Idle) {
+    const bool failed = (problem_ && !view_.words.empty()) || (apart_ && now - apartAt_ >= kApartMs);
+    view_.mood = failed ? HeadMood::Sad : HeadMood::Neutral;
+  }
   view_.confirmId = confirms_.empty() ? "" : confirms_.front().id;
   view_.confirmText = confirms_.empty() ? "" : confirms_.front().text;
   view_.confirmWhole = confirms_.empty() || confirms_.front().whole;
@@ -114,10 +123,10 @@ void Turn::receive(const BrainEvent& event, uint32_t now, TurnActions& out) {
   if (event.kind == BrainEvent::Sent && phase == Phase::Sending) {
     phase = Phase::Waiting;
   } else if (event.kind == BrainEvent::Say && sent()) {
-    sayings_.push_back({screenText(event.text), event.mood, event.at, event.samples});
+    sayings_.push_back({screenText(event.text), event.mood, event.at, event.samples, false});
     soundEnd_ = event.at + event.samples;
   } else if (event.kind == BrainEvent::Note && sent()) {
-    sayings_.push_back({screenText(event.text), HeadMood::Neutral, soundEnd_, 0});
+    sayings_.push_back({screenText(event.text), HeadMood::Sad, soundEnd_, 0, true});
   } else if (event.kind == BrainEvent::Done && sent()) {
     out.voiceOff = true;
     finish(now);
@@ -135,7 +144,8 @@ void Turn::show(uint32_t now, uint32_t played) {
       view_.words = next.text;
     }
     written_ = read;
-    view_.mood = next.mood;
+    problem_ = problem_ || next.problem;
+    view_.mood = problem_ ? HeadMood::Sad : next.mood;
     view_.phase = Phase::Replying;
     since_ = now;
     sayings_.pop_front();
@@ -150,7 +160,7 @@ void Turn::start(uint32_t now, TurnActions& out) {
   view_.busy = true;
   number_++;
   since_ = now;
-  wifiSeen_ = silent_ = voiceStarted_ = written_ = false;
+  wifiSeen_ = silent_ = voiceStarted_ = written_ = problem_ = false;
   soundEnd_ = 0;
   sayings_.clear();
   confirms_.clear();
@@ -159,7 +169,7 @@ void Turn::start(uint32_t now, TurnActions& out) {
 
 void Turn::finish(uint32_t now) {
   view_.phase = Phase::Idle;
-  view_.mood = HeadMood::Neutral;
+  view_.mood = problem_ ? HeadMood::Sad : HeadMood::Neutral;
   sayings_.clear();
   confirms_.clear();
   wordsSince_ = now;
@@ -168,7 +178,7 @@ void Turn::finish(uint32_t now) {
 
 void Turn::stopWith(const char* words, uint32_t now) {
   view_.words = words;
-  written_ = true;
+  written_ = problem_ = true;
   finish(now);
 }
 

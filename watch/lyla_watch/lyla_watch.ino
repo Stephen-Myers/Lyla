@@ -210,6 +210,8 @@ static void showTurn() {
   confirmShow(view.confirmId, view.confirmText, view.confirmWhole);
   static Phase shown = Phase::Idle;
   static std::string words = "-";
+  static HeadMood mood = HeadMood::Neutral;
+  if (view.mood != mood) headViewMood(mood = view.mood);
   if (view.phase == shown && view.words == words) return;
   shown = view.phase;
   words = view.words;
@@ -219,7 +221,6 @@ static void showTurn() {
     case Phase::Replying: homeSetOrb(OrbMood::Speaking, words); break;
     default: homeSetOrb(OrbMood::Thinking, words); break;
   }
-  headViewMood(view.mood);
 }
 
 static void setScreen(bool on) {
@@ -460,8 +461,8 @@ static void runCommand(const Command& c) {
     Serial.println("ok screen-off");
   } else if (c.name == "turn") {
     const TurnView& view = turn.view();
-    Serial.printf("ok turn number=%lu phase=%d played=%lu busy=%d confirm=%s offered=%d words=%s\n", turn.number(),
-                  static_cast<int>(view.phase), pc.played(), view.busy, view.confirmId.c_str(), confirmOffered(),
+    Serial.printf("ok turn number=%lu phase=%d played=%lu busy=%d mood=%d confirm=%s offered=%d words=%s\n", turn.number(),
+                  static_cast<int>(view.phase), pc.played(), view.busy, static_cast<int>(view.mood), view.confirmId.c_str(), confirmOffered(),
                   view.words.c_str());
   } else if (c.name == "wake-in") {
     Serial.println(wakeIn(c.arg) ? "ok wake-in" : "err wake-in");

@@ -34,7 +34,7 @@ struct TurnActions {
 struct TurnView {
   enum class Phase { Idle, Recording, Choosing, Sending, Waiting, Replying } phase = Phase::Idle;
   std::string words;
-  HeadMood mood = HeadMood::Neutral;
+  HeadMood mood = HeadMood::Neutral;  // sad when something failed, or the PC stays away
   /// A question to confirm or decline, unless `confirmId` is empty.
   std::string confirmId, confirmText;
   bool confirmWhole = true;
@@ -57,6 +57,7 @@ class Turn {
     std::string text;
     HeadMood mood;
     uint32_t at, samples;
+    bool problem;
   };
   struct Confirming {
     std::string id, text;
@@ -77,6 +78,9 @@ class Turn {
   bool wifiSeen_ = false;
   bool silent_ = false, voiceStarted_ = false;
   bool written_ = false;        // `words` are being read, not heard
+  bool problem_ = false;        // something went wrong in this turn, and `words` say so
+  bool apart_ = false;          // the PC should be there but isn't, since apartAt_
+  uint32_t apartAt_ = 0;
   uint32_t wordsSince_ = 0, wordsFor_ = 0;
   uint32_t soundEnd_ = 0;
   std::deque<Saying> sayings_;

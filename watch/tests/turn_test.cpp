@@ -47,6 +47,7 @@ struct Rig {
   }
   Phase phase() const { return turn.view().phase; }
   std::string words() const { return turn.view().words; }
+  HeadMood mood() const { return turn.view().mood; }
 };
 
 static void wholeTurn(uint32_t start) {
@@ -314,6 +315,75 @@ int main() {
     CHECK(r.tap().record);
     r.tell(ask);  // while recording: it can only be about the turn before
     CHECK(r.turn.view().confirmId.empty());
+  }
+  {  // she looks sad for as long as she says what went wrong
+    Rig deaf;
+    deaf.tap();
+    deaf.hear(Heard::Nothing);
+    CHECK(deaf.mood() == HeadMood::Sad);
+    deaf.step(20000);
+    CHECK(deaf.words().empty() && deaf.mood() == HeadMood::Neutral);
+    Rig alone;
+    alone.in.brain = BrainState::Connecting;
+    alone.tap();
+    alone.hear(Heard::Finished);
+    alone.step(1600);
+    CHECK(alone.phase() == Phase::Idle && alone.mood() == HeadMood::Sad);
+    CHECK(alone.tap().record && alone.mood() == HeadMood::Neutral);
+    Rig lost;
+    lost.askAway();
+    lost.tell({BrainEvent::Lost});
+    CHECK(lost.mood() == HeadMood::Sad);
+    Rig broken;
+    broken.turn.cannotRecord(broken.in.now);
+    CHECK(broken.mood() == HeadMood::Sad);
+  }
+  {  // a problem on the PC, and the end of the turn right after it
+    Rig r;
+    r.askAway();
+    r.say("Hello.", 0, 0, HeadMood::Happy);
+    BrainEvent note{BrainEvent::Note};
+    note.text = "I couldn't speak that aloud";
+    r.tell(note);
+    CHECK(r.mood() == HeadMood::Sad);
+    r.tell({BrainEvent::Done});
+    CHECK(r.phase() == Phase::Idle && !r.words().empty() && r.mood() == HeadMood::Sad);
+    r.step(20000);
+    CHECK(r.mood() == HeadMood::Neutral);
+    // The next answer starts afresh.
+    r.askAway();
+    r.say("Fine.", 0, 0, HeadMood::Happy);
+    r.tell({BrainEvent::Done});
+    CHECK(r.mood() == HeadMood::Neutral);
+  }
+  {  // nothing asked, but no PC either: sad after 6 s, until it is back
+    Rig r;
+    r.in.brain = BrainState::Off;  // the screen is off
+    r.step(60000);
+    r.in.brain = BrainState::Connecting;
+    r.step();
+    r.step(5900);
+    CHECK(r.mood() == HeadMood::Neutral);
+    r.step(200);
+    CHECK(r.mood() == HeadMood::Sad && r.words().empty() && !r.turn.view().busy);
+    r.in.brain = BrainState::Ready;
+    r.step();
+    CHECK(r.mood() == HeadMood::Neutral);
+    // A short gap doesn't show, and each gap counts from its own start.
+    r.in.brain = BrainState::Connecting;
+    r.step();
+    r.step(3000);
+    r.in.brain = BrainState::Ready;
+    r.step();
+    r.in.brain = BrainState::Connecting;
+    r.step();
+    r.step(4000);
+    CHECK(r.mood() == HeadMood::Neutral);
+    r.step(3000);
+    CHECK(r.mood() == HeadMood::Sad);
+    r.in.brain = BrainState::Off;
+    r.step();
+    CHECK(r.mood() == HeadMood::Neutral);
   }
   return failures ? 1 : 0;
 }
