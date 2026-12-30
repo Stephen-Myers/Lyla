@@ -189,14 +189,15 @@ describe('the connection', () => {
   });
 
   it('lets the paired watch in while others connect and say nothing', async () => {
-    const silent = Array.from({ length: 6 }, () => net.connect(server.port, '127.0.0.1'));
+    const silent = Array.from({ length: 10 }, () => net.connect({ port: server.port, host: '127.0.0.1', localAddress: '127.0.0.2' }));
     clients.push(...silent);
     for (const s of silent) s.on('error', () => {});
-    const gone = Promise.all(silent.map(closes));
     await wait(40);
-    expect(silent.filter((s) => s.destroyed).length).toBeGreaterThanOrEqual(2); // only four may wait
-    await gone;
+    const waiting = () => silent.filter((s) => !s.destroyed).length;
+    expect(waiting()).toBeGreaterThan(0);
+    expect(waiting()).toBeLessThanOrEqual(4);
     expect(await connect()).not.toBeNull();
+    expect(waiting()).toBeGreaterThan(0); // they were still there
   });
 
   it('believes a new connection over the old one', async () => {
@@ -293,7 +294,7 @@ describe('one connected watch', () => {
     speak(`${'word '.repeat(50)}end.`, 10001);
     const says = sent.filter((m) => 'type' in m && m.type === 'say') as Array<Extract<ToWatch, { type: 'say' }>>;
     expect(says).toHaveLength(3);
-    expect(says.every((m) => m.text.length <= 110 && m.samples > 1000)).toBe(true);
+    expect(says.every((m) => m.text.length <= 90 && m.samples > 1000)).toBe(true);
     expect(says.reduce((n, m) => n + m.samples, 0)).toBe(10001);
     expect(sounds(sent)).toBe(10001);
   });
@@ -344,12 +345,20 @@ describe('one connected watch', () => {
     tell({ type: 'ask', turn: 1, samples: 8000, voice: true });
     hear(2000);
     tell({ type: 'stop' });
-    expect(calls).toEqual([['listening', false], ['abort']]);
+    // Nothing of the watch's was being answered, so a reply going on for the PC is left alone.
+    expect(calls).toEqual([['listening', false]]);
     tell({ type: 'ask', turn: 2, samples: 8000, voice: true });
     hear(2000);
     link.onClose();
     expect(calls.some(([what]) => what === 'hear')).toBe(false);
     expect(calls.at(-1)).toEqual(['gone']);
+  });
+
+  it('stops its own reply when told to', () => {
+    const { ask, tell, calls } = session();
+    ask(1);
+    tell({ type: 'stop' });
+    expect(calls.at(-1)).toEqual(['abort']);
   });
 
   it('stops a reply still going when the next question starts', () => {

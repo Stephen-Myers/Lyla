@@ -12,7 +12,9 @@ static bool ready = false;
 bool touchBegin() {
   auto bus = std::make_shared<Arduino_HWIIC>(PIN_SDA, PIN_SCL, &Wire);
   chip.reset(new Arduino_FT3x68(bus, FT3168_DEVICE_ADDRESS, PIN_TOUCH_RESET, DRIVEBUS_DEFAULT_VALUE));
-  ready = chip->begin();
+  // Each try resets the chip, which now and then isn't ready in time.
+  ready = false;
+  for (int i = 0; i < 3 && !ready; i++) ready = chip->begin();
   if (ready) chip->IIC_Write_Device_State(Touch::Device::TOUCH_POWER_MODE, Touch::Device_Mode::TOUCH_POWER_ACTIVE);
   return ready;
 }

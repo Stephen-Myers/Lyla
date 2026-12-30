@@ -252,7 +252,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
         userName: this.config.user.preferredName || this.config.user.name,
       }),
       // Error and mood states linger until the next reply; only real work counts as busy.
-      busy: () => !!this.abort || ACTIVE_STATES.has(this.state) || this.pendingConfirms.size > 0 || this.audioPlaying,
+      busy: () => !!this.abort || ACTIVE_STATES.has(this.state) || this.pendingConfirms.size > 0 || this.audioPlaying || this.watchHasTheFloor(),
       glance: () => this.screens.glance(),
       decide: decideLocally,
       write: (about, signal) =>
@@ -312,7 +312,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
     if (this.memory.session(message.timestamp).ended) this.learnInBackground();
     this.persist(message);
     this.emitSnapshot();
-    if (!this.abort && this.state === 'idle') this.enqueueSpeech(splitForSpeech(text));
+    if (!this.abort && this.state === 'idle' && !this.watchHasTheFloor()) this.enqueueSpeech(splitForSpeech(text));
   }
 
   private setPluginEntry(id: string, entry: PluginConfigEntry): void {
@@ -409,7 +409,7 @@ export class LylaAssistant extends EventEmitter<AssistantEvents> {
       status: 'complete',
     });
     this.emitSnapshot();
-    if (notification.speak && !this.abort && this.state === 'idle') {
+    if (notification.speak && !this.abort && this.state === 'idle' && !this.watchHasTheFloor()) {
       this.enqueueSpeech(splitForSpeech(notification.text));
     }
   }

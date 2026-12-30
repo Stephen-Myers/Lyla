@@ -15,7 +15,7 @@ export type WatchAssistant = Pick<
 /** Sound sent but not yet played: ten seconds, a little less than the watch can hold. */
 const AHEAD = 160000;
 /** What fits on the watch under her face while she says it. Words without a voice can be scrolled. */
-const MAX_CAPTION = 110;
+const MAX_CAPTION = 90;
 
 type Ask = Extract<FromWatch, { type: 'ask' }>;
 
@@ -73,7 +73,8 @@ export class WatchSession {
       case 'stop':
         this.asking = null;
         this.assistant.watchListening(false);
-        this.assistant.abortActive('Stopped from the watch');
+        // `listen` already stopped what was going on then. Anything since is only the watch's to stop if it asked for it.
+        if (this.turn !== null) this.assistant.abortActive('Stopped from the watch');
         break;
       case 'ask':
         if (this.turn !== null) this.assistant.abortActive('Interrupted');

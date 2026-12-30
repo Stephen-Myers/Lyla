@@ -22,7 +22,9 @@ export interface WatchServer {
 
 const CIPHERS = 'ECDHE-PSK-AES128-CBC-SHA:ECDHE-PSK-CHACHA20-POLY1305';
 /** Connections that haven't proved who they are. */
-const MAX_WAITING = 4;
+const MAX_WAITING = 12;
+/** From one address, so that a single device can't keep the watch out. */
+const MAX_WAITING_EACH = 3;
 
 const PRIVATE = new net.BlockList();
 for (const [address, bits] of [['10.0.0.0', 8], ['172.16.0.0', 12], ['192.168.0.0', 16], ['169.254.0.0', 16], ['127.0.0.0', 8]] as const) {
@@ -145,7 +147,9 @@ export function startWatchServer(options: {
       clearTimeout(waiting.get(place));
       waiting.delete(place);
     });
-    if (!isPrivateAddress(socket.remoteAddress ?? '') || waiting.size >= MAX_WAITING) {
+    const from = place.slice(0, place.lastIndexOf('|') + 1);
+    const same = [...waiting.keys()].filter((other) => other.startsWith(from)).length;
+    if (!isPrivateAddress(socket.remoteAddress ?? '') || waiting.size >= MAX_WAITING || same >= MAX_WAITING_EACH) {
       socket.destroy();
       return;
     }

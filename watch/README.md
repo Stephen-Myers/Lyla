@@ -84,7 +84,7 @@ neutral for that one. A model that asks for anything outside its own file is ref
 | `ask-test` | Asks with one second of whatever the microphone hears, speech or not |
 | `tap`, `screen-off` | As if you had tapped her, or pressed the button |
 | `say <text>`, `panel` | Shows words below her, or the swipe-down panel |
-| `volume 60`, `stream-test` | Sets her volume; plays two notes with a one-second gap and counts what was heard |
+| `volume 60`, `mute 1`, `stream-test` | Sets her volume; switches her voice off (`mute 0`: on) until a restart; plays two notes with a one-second gap and counts what was heard |
 | `wifi …`, `pair …`, `unpair` | What Settings → Watch sends. None is ever repeated back |
 | `pose thinking` | `idle`, `listening` or `thinking` |
 | `mood happy` | `neutral`, `happy`, `sad`, `angry`, `surprised` or `relaxed` |
@@ -142,6 +142,7 @@ Still to do with the real Lyla. Tick a line only after seeing it:
 - [ ] Ask on the watch about something said on the PC, and the other way round
 - [ ] Tap while she speaks; type on the PC while she speaks on the watch
 - [ ] PC muted, and a fullscreen game: she still speaks on the watch
+- [ ] A confirmation too long for the screen: Confirm appears only after scrolling to the end
 - [ ] Something needing confirmation: answer once on the watch, once on the PC, and once by not answering
 - [ ] Watch muted, and ElevenLabs off: the words appear. Speech-to-text off: she says what is missing
 - [ ] Wi-Fi switched off mid-reply, and again while she thinks; Lyla closed; PC asleep

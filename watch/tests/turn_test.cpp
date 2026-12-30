@@ -243,6 +243,38 @@ int main() {
     half.in.played = 16000;
     half.step();
     CHECK(half.words() == "Two.");
+    // The end of the sound and "done" seen in the same look: the rest must still show.
+    Rig late;
+    late.askAway();
+    late.say("One.", 0, 16000);
+    late.say("Two.", 16000, 0);
+    late.in.played = 16000;
+    BrainEvent done{BrainEvent::Done};
+    late.tell(done);
+    CHECK(late.phase() == Phase::Idle && late.words() == "Two.");
+    // Cut off before that: what wasn't due stays unsaid.
+    Rig cut;
+    cut.askAway();
+    cut.say("One.", 0, 16000);
+    cut.say("Two.", 16000, 0);
+    cut.in.played = 8000;
+    cut.tell(done);
+    CHECK(cut.words() == "One.");
+  }
+  {  // only what the screen can draw
+    Rig r;
+    r.askAway();
+    r.say("It’s 20° — “fine”", 0, 0);
+    CHECK(r.words() == "It's 20° - \"fine\"");
+    BrainEvent ask{BrainEvent::Confirm};
+    ask.id = "a", ask.text = "Forget “tea” 👍?";
+    r.tell(ask);
+    CHECK(r.turn.view().confirmText == "Forget \"tea\" ?" && r.turn.view().confirmWhole);
+    r.in.answer = TurnInput::Answer::Declined;
+    r.step();
+    ask.text = "Forget Привет?";  // letters are missing, so it can't be confirmed here
+    r.tell(ask);
+    CHECK(!r.turn.view().confirmWhole);
   }
   {  // a speaker or microphone that doesn't work
     Rig r;

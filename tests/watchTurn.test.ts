@@ -49,6 +49,21 @@ const settle = () => new Promise((r) => setTimeout(r, 20));
 
 afterEach(() => vi.unstubAllGlobals());
 
+describe('while the user talks to the watch', () => {
+  it('writes a remark but does not say it aloud on the PC', async () => {
+    const { assistant, spoken } = made();
+    assistant.watchListening(true);
+    assistant.postRemark('You have been at this for a while.');
+    await settle();
+    expect(assistant.getSnapshot().messages.at(-1)?.content).toBe('You have been at this for a while.');
+    expect(spoken).toHaveLength(0);
+    assistant.watchListening(false);
+    assistant.postRemark('Now I may speak.');
+    await settle();
+    expect(spoken).toHaveLength(1);
+  });
+});
+
 describe('a turn from the watch', () => {
   it('transcribes the sound as a WAV holding exactly what was sent', async () => {
     const { assistant, transcribe } = made();

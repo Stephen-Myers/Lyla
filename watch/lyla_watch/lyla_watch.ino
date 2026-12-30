@@ -126,7 +126,8 @@ static void streamTest(void*) {
 /// Talks to the PC once there is one. Until then: tap to record, tap to hear it, tap to stop.
 static void orbTapped() {
   if (pc.paired()) {
-    if (turn.view().phase == TurnView::Phase::Idle && audioState() != AudioState::Idle) audioStop();  // an alarm
+    const bool talking = turn.view().phase != TurnView::Phase::Idle;
+    if (audioState() == AudioState::Playing ? !voicePlaying : !talking && audioState() != AudioState::Idle) audioStop();  // an alarm
     else orbTouched = true;
     return;
   }
@@ -193,7 +194,8 @@ static void runTurn(bool screenOff, bool alarm) {
     pc.ask(turn.number(), sound, count, !settings.muted);
   }
   if (act.voiceOn) {
-    voicePlaying = streamStart();
+    // She may have been muted after the question was sent.
+    voicePlaying = !settings.muted && streamStart();
     if (!voicePlaying) turn.cannotSpeak();
     pc.voice(voicePlaying ? PcLink::Voice::Play : PcLink::Voice::Drop);
   }
@@ -405,6 +407,9 @@ static void runCommand(const Command& c) {
     const bool ok = !c.arg.empty() && c.arg.size() <= 3 && c.arg.find_first_not_of("0123456789") == std::string::npos;
     if (ok) audioVolume(std::stoi(c.arg));
     Serial.println(ok ? "ok volume" : "err volume");
+  } else if (c.name == "mute") {
+    quickChanged({settings.volume, c.arg == "1"});
+    Serial.println("ok mute");
   } else if (c.name == "stream-test") {
     if (!streamStart()) {
       Serial.println("err stream-test");
@@ -452,8 +457,9 @@ static void runCommand(const Command& c) {
     Serial.println("ok screen-off");
   } else if (c.name == "turn") {
     const TurnView& view = turn.view();
-    Serial.printf("ok turn number=%lu phase=%d played=%lu busy=%d confirm=%s words=%s\n", turn.number(),
-                  static_cast<int>(view.phase), pc.played(), view.busy, view.confirmId.c_str(), view.words.c_str());
+    Serial.printf("ok turn number=%lu phase=%d played=%lu busy=%d confirm=%s offered=%d words=%s\n", turn.number(),
+                  static_cast<int>(view.phase), pc.played(), view.busy, view.confirmId.c_str(), confirmOffered(),
+                  view.words.c_str());
   } else if (c.name == "wake-in") {
     Serial.println(wakeIn(c.arg) ? "ok wake-in" : "err wake-in");
   } else if (c.name == "touch") {

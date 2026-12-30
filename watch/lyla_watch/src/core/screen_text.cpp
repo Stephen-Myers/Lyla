@@ -28,12 +28,19 @@ static const char* plain(uint32_t code) {
   return code >= 0xC0 && code < 0x100 ? kLetters[code - 0xC0] : "";
 }
 
-std::string screenText(const std::string& utf8) {
+/// Emoji, and the invisible characters that shape them: nothing is misread without these.
+static bool decoration(uint32_t code) {
+  return (code >= 0x200B && code <= 0x200F) || (code >= 0xFE00 && code <= 0xFE0F) || (code >= 0x2600 && code <= 0x27BF) ||
+         (code >= 0x1F000 && code <= 0x1FAFF);
+}
+
+std::string screenText(const std::string& utf8, bool* lost) {
   std::string out;
   for (size_t at = 0; at < utf8.size();) {
     const uint32_t code = utf8Next(utf8, at);
     const char ascii[2] = {static_cast<char>(code), 0};
     const char* add = code >= 0x80 ? plain(code) : code == '\n' || (code >= 0x20 && code < 0x7F) ? ascii : "";
+    if (lost && !*add && code != '\r' && !decoration(code)) *lost = true;
     // Leaving a character out must not leave two spaces.
     if (*add == ' ' && !out.empty() && out.back() == ' ') continue;
     out += add;

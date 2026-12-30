@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "screen_text.h"
+
 static constexpr uint32_t kMistakeMs = 1000;    // two taps this close, and nothing said, were an accident
 static constexpr uint32_t kConnectMs = 1500;    // for the PC to answer once there is Wi-Fi
 static constexpr uint32_t kChooseMs = 8000;     // for all of it
@@ -24,7 +26,11 @@ TurnActions Turn::update(const TurnInput& in) {
     silent_ = out.voiceOff = true;
   }
 
-  if (in.event) receive(*in.event, now, out);
+  if (in.event) {
+    // What is due now comes first: the event may end the turn.
+    if (sent()) show(now, in.played);
+    receive(*in.event, now, out);
+  }
 
   if (!confirms_.empty()) {
     const Confirming& asked = confirms_.front();
@@ -92,7 +98,11 @@ void Turn::receive(const BrainEvent& event, uint32_t now, TurnActions& out) {
       }
       return;
     case BrainEvent::Confirm:
-      if (sent()) confirms_.push_back({event.id, event.text, event.whole});
+      if (sent()) {
+        bool lost = false;
+        const std::string text = screenText(event.text, &lost);
+        confirms_.push_back({event.id, text, event.whole && !lost});
+      }
       return;
     case BrainEvent::Closed:
       confirms_.erase(std::remove_if(confirms_.begin(), confirms_.end(), [&](const Confirming& c) { return c.id == event.id; }),
@@ -104,10 +114,10 @@ void Turn::receive(const BrainEvent& event, uint32_t now, TurnActions& out) {
   if (event.kind == BrainEvent::Sent && phase == Phase::Sending) {
     phase = Phase::Waiting;
   } else if (event.kind == BrainEvent::Say && sent()) {
-    sayings_.push_back({event.text, event.mood, event.at, event.samples});
+    sayings_.push_back({screenText(event.text), event.mood, event.at, event.samples});
     soundEnd_ = event.at + event.samples;
   } else if (event.kind == BrainEvent::Note && sent()) {
-    sayings_.push_back({event.text, HeadMood::Neutral, soundEnd_, 0});
+    sayings_.push_back({screenText(event.text), HeadMood::Neutral, soundEnd_, 0});
   } else if (event.kind == BrainEvent::Done && sent()) {
     out.voiceOff = true;
     finish(now);

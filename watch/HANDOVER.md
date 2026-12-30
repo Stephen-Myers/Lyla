@@ -1,14 +1,15 @@
 # Handover: Lyla on the watch
 
-Written 2026-12-28 on the laptop, for a new Claude session on the user's PC. That session has none of the earlier conversation, so everything it needs is here or linked from here. Update or delete this file once it is out of date.
+Written 2026-12-28 on the laptop and updated 2026-12-29 after building stage 3 there, for a new Claude session on the user's PC. That session has none of the earlier conversation, so everything it needs is here or linked from here. Update or delete this file once it is out of date.
 
 ## Start here
 
 1. Read this file, the [design](../docs/superpowers/specs/2026-12-27-lyla-watch-design.md) (approved), and the [stage 3 plan](../docs/superpowers/plans/2026-12-28-watch-stage-3-talking-through-the-pc.md).
 2. Set up the PC (below) and check that everything passes **before** changing anything.
 3. Put her real model on the watch. It has only had a stand-in so far.
-4. Ask the user about the three decisions at the top of the stage 3 plan. The plan was written just before the move, and **the user has not reviewed it yet**.
-5. Then build stage 3, starting with Task 1.
+4. Set the watch up again from Lyla's Settings → Watch on this PC. It knows one PC at a time, and until then it still looks for the laptop.
+5. Go through whatever is still unticked under "Stage 3 checks" in [README.md](README.md).
+6. Then write the full plan for stage 4 from its outline.
 
 ## Where things stand
 
@@ -17,13 +18,11 @@ Written 2026-12-28 on the laptop, for a new Claude session on the user's PC. Tha
 | 1. Screen, touch, sound, clock, battery, sleep | Done, tested on the watch, merged to `main` |
 | 2. Her head | Done, tested on the watch with a stand-in model, merged to `main` |
 | 12-hour time on the watch | Done on `watch-stage-3`, on the watch; the user hasn't said yet whether it looks right |
-| 3. Talking through the PC | [Planned](../docs/superpowers/plans/2026-12-28-watch-stage-3-talking-through-the-pc.md), nothing built |
+| 3. Talking through the PC | Built on `watch-stage-3` from [its plan](../docs/superpowers/plans/2026-12-28-watch-stage-3-talking-through-the-pc.md), whose three decisions the user approved. Tested on the watch with a stand-in for Lyla; see the unticked checks in the README for the rest |
 | 4. Apps | [Outline](../docs/superpowers/plans/2026-12-28-watch-stage-4-apps-outline.md) |
 | 5. Away mode | [Outline](../docs/superpowers/plans/2026-12-28-watch-stage-5-away-mode-outline.md) |
 
-`watch-stage-3` is `main` plus the 12-hour time and these documents. No code for stage 3 exists.
-
-At the last full check: 434 desktop tests and 10 watch test programs passed, types were clean, the program used 15 % of its space, and she ran at about 15 pictures a second.
+At the last full check: 558 desktop tests and 16 watch test programs passed, types were clean, the program used 27 % of its space, and she ran at 12 to 13 pictures a second while talking.
 
 ## Setting up the PC
 
@@ -65,7 +64,7 @@ npm run watch:build
 Get-CimInstance Win32_PnPEntity | Where-Object DeviceID -like '*VID_303A*' | Select-Object Name, DeviceID
 ```
 
-Use that port in place of COM3 from here on. It already runs the current program, so there is no need to install it again. Check with:
+Use that port in place of COM3 from here on. It already runs the stage 3 program. Check with:
 
 ```powershell
 ./watch/tools/serial.ps1 -Port COM3 -Send "status" -WaitFor "^(ok|err)"
@@ -79,7 +78,7 @@ npm run watch:head -- --model "$env:APPDATA\lyla\avatar\avatar.vrm"
 
 Look at `watch/.build/head-preview.png` with the user, adjust with `--zoom` and `--up`, then run it again with `--port COM3` to copy it (about three minutes). It needs working `blink` and `aa` expressions, and says so if they are missing. The three stage 2 checks about how she looks are worth repeating with it.
 
-**Keys.** The user's API keys are in Lyla on this PC. Stage 3 needs speech-to-text and ElevenLabs set up there. Only check whether they are set; don't print them.
+**Keys.** The user's API keys are in Lyla on this PC. The watch needs speech-to-text and ElevenLabs set up there; Settings → Watch says what is missing. Never print them.
 
 ## How the user likes to work
 
@@ -110,17 +109,20 @@ Look at `watch/.build/head-preview.png` with the user, adjust with `--zoom` and 
 - The battery percentage jumps between USB and battery. Go by the voltage.
 - The laptop's clock was about four minutes fast, so the watch's may be too. Set it with the `time` command.
 - An ESP32-S3 only uses 2.4 GHz Wi-Fi.
+- A Wi-Fi name can end in a space, and this one does. Never trim it.
+- The encryption needs its big blocks in PSRAM, or connecting fails for lack of memory. With a pre-shared key, `connect()` succeeding proves nothing; only `welcome` does.
+- Adding a source file makes the next build start over (five to six minutes). Changing one takes about a minute.
+- Only a `ping` gets an answer, so the watch must send them however busy it is, or a long answer ends in "lost contact".
+- Nothing may write on the screen before `homeBegin()`: the watch then hangs at start-up without a word.
+- A sound stopped halfway in a test may just be someone touching the watch. `status` counts touches and presses.
 - `DriveBus`, one of Waveshare's libraries, is GPL-3.0. This matters if the watch program is ever given to others; tell the user before publishing a build.
 
 ## Small faults already known
 
-Stage 3's Task 7 fixes the first three.
-
-- A mood drops at once, instead of fading, when she stops being idle.
-- A button press just before sleep can leave the screen dark when an alarm wakes the watch. The alarm still sounds.
-- Her mouth can stay open for one picture after the screen was turned off mid-sentence.
+- After setup takes longer than 30 seconds, Settings keeps saying the watch hasn't connected, even once it has. "Look again" doesn't clear it; closing and opening Settings does.
+- After speech-to-text is set up, the swipe-down panel says "can't hear yet" until the watch next reconnects.
+- If the connection drops just as the last piece of a question goes out, the watch may say it couldn't reach the PC although the PC has the question.
 - Her hair is still settling in the first pictures drawn.
-- `homeHasHead()` is not used by anything.
 - The check on picture layers compares them with the whole screen rather than with the body they belong to.
 - Once, `head` reported an open mouth while nothing was playing. Ten more tries didn't show it; the likely cause is someone tapping her.
 
