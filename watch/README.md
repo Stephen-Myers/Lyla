@@ -143,7 +143,7 @@ With the real Lyla (2026-12-29). Tick a line only after seeing it:
 - [x] Tap while she speaks: she stops at once
 - [x] Something needing confirmation: answered once on the watch, once on the PC
 - [x] Watch muted: the words appear without sound. The same with ElevenLabs off
-- [x] Lyla closed: the watch says there is no connection
+- [ ] Lyla closed: the watch says there is no connection
 - [ ] The words and the 12-hour time are easy to read
 - [ ] The time from the end of speech to her first word
 - [ ] Ask on the PC about something said on the watch
