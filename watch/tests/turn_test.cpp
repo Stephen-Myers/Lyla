@@ -385,13 +385,13 @@ int main() {
     r.step();
     CHECK(r.mood() == HeadMood::Neutral);
   }
-  {  // happy to be awake again, for 4 s
+  {  // happy to be awake again, for 2 s
     Rig r;
     CHECK(r.mood() == HeadMood::Neutral);
     r.in.screenOn = true;
     r.step();
     CHECK(r.mood() == HeadMood::Happy && !r.turn.view().busy);
-    r.step(3900);
+    r.step(1900);
     CHECK(r.mood() == HeadMood::Happy);
     r.step(200);
     CHECK(r.mood() == HeadMood::Neutral);
