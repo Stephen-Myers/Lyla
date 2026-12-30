@@ -136,9 +136,16 @@ describe('setting up the watch', () => {
   it('says what to check when the watch does not connect', async () => {
     const result = await watch.setup(WIFI);
     expect(result.ok).toBe(false);
+    expect(result.message).toMatch(/password is right/);
     expect(result.message).toMatch(/2\.4 GHz/);
     expect(result.message).toMatch(/Private/);
     expect(watch.status()).toMatchObject({ enabled: true, paired: true, connected: false });
+  });
+
+  it('says so first when it did not connect and the password was left empty', async () => {
+    const result = await watch.setup({ ...WIFI, wifiPassword: '' });
+    expect(result.ok).toBe(false);
+    expect(result.message).toMatch(/^The Wi-Fi password was empty/);
   });
 
   it('keeps the old pairing when the watch refuses the new one', async () => {

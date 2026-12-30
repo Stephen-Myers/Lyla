@@ -44,6 +44,7 @@ static std::string missing;
 static std::atomic<bool> isResting{true}, isWifi{false}, hurry{false};
 static std::atomic<BrainState> current{BrainState::Off};
 static std::atomic<uint32_t> address{0};
+static std::atomic<int> refusal{0};  // why the last try to join the Wi-Fi failed, as wifi_err_reason_t
 static TaskHandle_t task = nullptr;
 
 // The task's own.
@@ -355,6 +356,7 @@ static void linkTask(void*) {
       retryMs = kFirstRetryMs;
       address = static_cast<uint32_t>(WiFi.localIP());
       isWifi = true;
+      refusal = 0;
     }
     joinAt = millis();
     if (hurry.exchange(false) && !connected) retryAt = millis();
@@ -381,6 +383,8 @@ static void linkTask(void*) {
 
 void PcLink::begin() {
   mbedtls_platform_set_calloc_free(roomyCalloc, heap_caps_free);
+  WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) { refusal = info.wifi_sta_disconnected.reason; },
+               ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   xTaskCreatePinnedToCore(linkTask, "link", 12288, nullptr, 3, &task, 0);
 }
 
@@ -473,6 +477,7 @@ PcLink::Status PcLink::status() const {
   constexpr uint32_t kInternal = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
   Status s;
   s.address = IPAddress(address.load()).toString().c_str();
+  s.refusal = refusal;
   s.heap = heap_caps_get_free_size(kInternal);
   s.lowest = heap_caps_get_minimum_free_size(kInternal);
   s.stack = task ? uxTaskGetStackHighWaterMark(task) : 0;

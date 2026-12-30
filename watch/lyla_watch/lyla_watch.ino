@@ -440,9 +440,9 @@ static void runCommand(const Command& c) {
   } else if (c.name == "link") {
     static constexpr const char* kStates[] = {"off", "connecting", "ready"};
     const PcLink::Status s = pc.status();
-    Serial.printf("ok link paired=%d wifi=%s pc=%s address=%s missing=%s heap=%u lowest=%u stack=%u\n", pc.paired(),
-                  pc.wifi() ? "on" : "off", kStates[static_cast<int>(pc.state())], s.address.c_str(), s.missing.c_str(),
-                  s.heap, s.lowest, s.stack);
+    Serial.printf("ok link paired=%d wifi=%s pc=%s address=%s refusal=%d missing=%s heap=%u lowest=%u stack=%u\n", pc.paired(),
+                  pc.wifi() ? "on" : "off", kStates[static_cast<int>(pc.state())], s.address.c_str(), s.refusal,
+                  s.missing.c_str(), s.heap, s.lowest, s.stack);
   } else if (c.name == "say") {
     homeSetOrb(OrbMood::Speaking, c.arg);
     Serial.println("ok say");

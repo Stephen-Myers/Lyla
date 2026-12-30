@@ -34,6 +34,7 @@ class PcLink : public Brain {
   struct Status {
     std::string address, missing;  // missing: "stt", "voice", both, or nothing
     size_t heap, lowest, stack;    // bytes of internal memory
+    int refusal;                   // why the last try to join the Wi-Fi failed (wifi_err_reason_t), or 0
   };
   Status status() const;
 };

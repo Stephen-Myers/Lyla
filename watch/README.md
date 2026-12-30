@@ -79,7 +79,7 @@ neutral for that one. A model that asks for anything outside its own file is ref
 | `wake-in 60` | Sets the clock's alarm 60 s ahead (10 to 3600) |
 | `flashcheck` | Tests storage above 16 MB, in the last 4 KB, which her pictures never use |
 | `head` | Since the last time you asked: pictures a second, the longest one stayed, and how wide her mouth opened (0 to 3) |
-| `link` | Whether it is set up, on Wi-Fi and connected, and how much memory was left at the tightest moment |
+| `link` | Whether it is set up, on Wi-Fi and connected, why the last try to join the Wi-Fi failed (`refusal`, Espressif's reason code; 210: no password given, or the wrong kind of security), and how much memory was left at the tightest moment |
 | `turn` | Where the conversation is, how much has been heard, and the words showing |
 | `ask-test` | Asks with one second of whatever the microphone hears, speech or not |
 | `tap`, `screen-off` | As if you had tapped her, or pressed the button |
@@ -145,17 +145,18 @@ With the real Lyla (2026-12-29). Tick a line only after seeing it:
 - [x] Watch muted: the words appear without sound. The same with ElevenLabs off
 - [x] Lyla closed: the watch says there is no connection
 - [ ] The words and the 12-hour time are easy to read
-- [ ] The time from the end of speech to her first word
+- [x] The time from the end of speech to her first word: about 8 seconds for a two-sentence answer
 - [x] Ask on the PC about something said on the watch
 - [x] Type on the PC while she speaks on the watch
-- [ ] PC muted, and a fullscreen game: she still speaks on the watch
+- [x] PC muted, and a fullscreen game: she still speaks on the watch
 - [x] A confirmation nobody answers
 - [ ] A confirmation too long for the screen: Confirm appears only after scrolling to the end
-- [ ] Speech-to-text off: she says what is missing
+- [x] Speech-to-text off: she says what is missing
 - [x] Wi-Fi switched off mid-reply
-- [ ] Wi-Fi switched off while she thinks; PC asleep
+- [x] Wi-Fi switched off while she thinks; PC asleep
 - [ ] An alarm while she answers, silenced with a tap, and one while asleep
 - [x] 71 minutes of light use on battery: 100 % → 78 % by the gauge. The first 6 minutes, mostly talking, took 6 %.
   The watch slept 57 of the 71 minutes; its longest sleep, 32 minutes, took 6 % (4024 mV after 10 minutes, 4014 mV after 30)
 - [ ] One unbroken hour asleep on battery, by voltage
-- [ ] Forget watch: it can no longer connect
+- [x] Forget watch: it can no longer connect
+- [ ] Set up again after Forget watch, and connected

@@ -35,8 +35,10 @@ export interface Watch {
 }
 
 const NOT_CONNECTED =
-  "The watch has its settings, but it hasn't connected yet. Check three things: this is a 2.4 GHz Wi-Fi, " +
+  "The watch has its settings, but it hasn't connected yet. Check that the Wi-Fi password is right, it is a 2.4 GHz Wi-Fi, " +
   'Windows has it set to Private, and Lyla is allowed through the Windows firewall on private networks.';
+const NO_PASSWORD =
+  "The Wi-Fi password was empty, and the watch hasn't connected. If your Wi-Fi has a password, type it below and set up again.";
 
 export function createWatch(deps: WatchDeps): Watch {
   const store = new PairingStore(deps.file, deps.box);
@@ -138,7 +140,8 @@ export function createWatch(deps: WatchDeps): Watch {
           await start();
           changed();
           if (problem) return { ok: false, message: problem };
-          return (await here) ? { ok: true, message: 'The watch is connected.' } : { ok: false, message: NOT_CONNECTED };
+          if (await here) return { ok: true, message: 'The watch is connected.' };
+          return { ok: false, message: wifiPassword ? NOT_CONNECTED : NO_PASSWORD };
         } catch (error) {
           return failed(error);
         } finally {

@@ -116,7 +116,7 @@ export function WatchSection() {
               />
             </div>
             <span style={SMALL}>
-              The password goes onto the watch and isn't kept on this PC. Someone who finds a lost watch could read it from there.
+              Type the password each time you set up: it goes onto the watch and isn't kept on this PC. Someone who finds a lost watch could read it from there.
             </span>
             <div className="field" style={{ flexDirection: 'row', gap: '0.5rem' }}>
               <button type="button" className="mode-btn" disabled={!!busy || !wifiName} onClick={() => void setup()}>
