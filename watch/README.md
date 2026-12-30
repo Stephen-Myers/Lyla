@@ -69,7 +69,7 @@ neutral for that one. A model that asks for anything outside its own file is ref
 | Send | It does |
 |---|---|
 | `ping`, `info`, `status` | Answers with what is running; `status` also counts sleep since power-on |
-| `drain` | The longest sleep since power-on, with the battery before and after it |
+| `drain` | The longest sleep since power-on, with the battery before and after it; `drain clear` starts counting afresh |
 | `sleep-usb` | Acts out plugging the cable in while asleep; the PC should find the watch again within about 10 s |
 | `i2c` | Lists the chips that answer on the internal bus |
 | `time 2026-12-27T17:00:00` | Sets the clock |

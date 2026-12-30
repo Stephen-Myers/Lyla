@@ -112,6 +112,8 @@ void sleepAsIfJustPluggedIn() {
   sleepNow();
 }
 
+void sleepStatsClear() { kept.check = 0; }
+
 SleepStats sleepStats() {
   if (kept.check != kCheck) return {};
   SleepStats stats = {kept.times,        kept.milliseconds / 1000, kept.longest / 1000,  kept.percentBefore,

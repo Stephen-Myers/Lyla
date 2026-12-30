@@ -24,3 +24,5 @@ struct SleepStats {
 };
 /// Sleep since power-on. Survives the restart that connecting USB causes.
 SleepStats sleepStats();
+/// Starts counting afresh.
+void sleepStatsClear();

@@ -362,6 +362,9 @@ static void runCommand(const Command& c) {
                   batteryText(battery.present, battery.percent, battery.charging).c_str(), battery.usbPower, screenOn, slept.times, slept.seconds,
                   touches, presses.load(),
                   parts.c_str());
+  } else if (c.name == "drain" && c.arg == "clear") {
+    sleepStatsClear();
+    Serial.println("ok drain clear");
   } else if (c.name == "drain") {
     const SleepStats s = sleepStats();
     Serial.printf("ok drain longest=%lus battery=%d%%>%d%% voltage=%d>%dmV every10min=", s.longestSeconds,
