@@ -20,7 +20,7 @@ struct Rig {
     if (out.record) in.recording = true, in.heard = Heard::Waiting;
     if (out.stopRecording) in.recording = false;
     if (out.ask) in.played = 0;
-    in.tapped = in.screenOff = in.alarm = false;
+    in.tapped = in.screenOff = in.screenOn = in.alarm = false;
     in.answer = TurnInput::Answer::None;
     in.event = nullptr;
     return out;
@@ -384,6 +384,39 @@ int main() {
     r.in.brain = BrainState::Off;
     r.step();
     CHECK(r.mood() == HeadMood::Neutral);
+  }
+  {  // happy to be awake again, for 4 s
+    Rig r;
+    CHECK(r.mood() == HeadMood::Neutral);
+    r.in.screenOn = true;
+    r.step();
+    CHECK(r.mood() == HeadMood::Happy && !r.turn.view().busy);
+    r.step(3900);
+    CHECK(r.mood() == HeadMood::Happy);
+    r.step(200);
+    CHECK(r.mood() == HeadMood::Neutral);
+    // The screen going off ends it, and a failure matters more.
+    r.in.screenOn = true;
+    r.step();
+    r.in.screenOff = true;
+    r.step();
+    CHECK(r.mood() == HeadMood::Neutral);
+    r.in.screenOn = true;
+    r.step();
+    r.tap();
+    CHECK(r.mood() == HeadMood::Neutral);
+    r.hear(Heard::Nothing);
+    CHECK(r.mood() == HeadMood::Sad);
+    // Waking up without the PC: happy at first, then sad.
+    Rig alone;
+    alone.in.brain = BrainState::Connecting;
+    alone.in.screenOn = true;
+    alone.step();
+    CHECK(alone.mood() == HeadMood::Happy);
+    alone.step(5000);
+    CHECK(alone.mood() == HeadMood::Neutral);
+    alone.step(1100);
+    CHECK(alone.mood() == HeadMood::Sad);
   }
   return failures ? 1 : 0;
 }

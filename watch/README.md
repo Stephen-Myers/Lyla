@@ -23,6 +23,7 @@ another USB cable, then hold BOOT while turning it on.
 ## What it does now (stage 3)
 
 - Shows Lyla's head and shoulders behind the time, date and battery. She sways, breathes and blinks.
+- She looks happy for 4 s after the screen comes back on.
 - She looks sad while she says what went wrong, and when the PC stays away for 6 s with the screen on.
   Without her pictures, or if they are damaged, a blue orb takes her place.
 - Tap her and talk. She tilts her head to listen, stops by herself 0.8 s after you do, and asks Lyla on

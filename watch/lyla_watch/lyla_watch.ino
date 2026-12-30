@@ -154,6 +154,9 @@ static void runTurn(bool screenOff, bool alarm) {
   in.now = millis();
   in.tapped = orbTouched;
   in.screenOff = screenOff;
+  static bool wasOn = true;  // starting up is not waking
+  in.screenOn = screenOn && !wasOn;
+  wasOn = screenOn;
   in.alarm = alarm;
   in.recording = audioState() == AudioState::Recording;
   in.heard = recordHeard();

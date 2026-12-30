@@ -10,6 +10,7 @@ static constexpr uint32_t kChooseMs = 8000;     // for all of it
 static constexpr uint32_t kThinkingMs = 1000;   // a shorter silence is only a gap between sentences
 static constexpr uint32_t kSaidMs = 4000;       // how long her last words stay
 static constexpr uint32_t kApartMs = 6000;     // connecting after waking takes about 3.5 s; longer is a failure
+static constexpr uint32_t kGladMs = 4000;      // to be awake again
 static constexpr uint32_t kReadMs = 3000, kReadLetterMs = 60;
 
 TurnActions Turn::update(const TurnInput& in) {
@@ -20,6 +21,11 @@ TurnActions Turn::update(const TurnInput& in) {
   const bool apart = in.brain == BrainState::Connecting;  // Off: nobody is trying
   if (apart && !apart_) apartAt_ = now;
   apart_ = apart;
+  if (in.screenOn) {
+    woke_ = true;
+    wokeAt_ = now;
+  }
+  if (in.screenOff || now - wokeAt_ >= kGladMs) woke_ = false;
 
   if (in.screenOff || (in.alarm && phase == Phase::Recording)) {
     out.stopRecording = phase == Phase::Recording;
@@ -86,7 +92,7 @@ TurnActions Turn::update(const TurnInput& in) {
   if (phase == Phase::Idle && !view_.words.empty() && now - wordsSince_ >= wordsFor_) view_.words.clear();
   if (phase == Phase::Idle) {
     const bool failed = (problem_ && !view_.words.empty()) || (apart_ && now - apartAt_ >= kApartMs);
-    view_.mood = failed ? HeadMood::Sad : HeadMood::Neutral;
+    view_.mood = failed ? HeadMood::Sad : woke_ ? HeadMood::Happy : HeadMood::Neutral;
   }
   view_.confirmId = confirms_.empty() ? "" : confirms_.front().id;
   view_.confirmText = confirms_.empty() ? "" : confirms_.front().text;

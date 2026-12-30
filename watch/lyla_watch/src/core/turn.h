@@ -9,7 +9,7 @@
 
 struct TurnInput {
   uint32_t now = 0;
-  bool tapped = false, screenOff = false, alarm = false;  // each happened just now
+  bool tapped = false, screenOff = false, screenOn = false, alarm = false;  // each happened just now
   bool recording = false;                                 // the recorder is still running
   SpeechEnd::Heard heard = SpeechEnd::Heard::Waiting;
   bool wifi = false;
@@ -34,7 +34,7 @@ struct TurnActions {
 struct TurnView {
   enum class Phase { Idle, Recording, Choosing, Sending, Waiting, Replying } phase = Phase::Idle;
   std::string words;
-  HeadMood mood = HeadMood::Neutral;  // sad when something failed, or the PC stays away
+  HeadMood mood = HeadMood::Neutral;  // happy after waking; sad when something failed, or the PC stays away
   /// A question to confirm or decline, unless `confirmId` is empty.
   std::string confirmId, confirmText;
   bool confirmWhole = true;
@@ -81,6 +81,8 @@ class Turn {
   bool problem_ = false;        // something went wrong in this turn, and `words` say so
   bool apart_ = false;          // the PC should be there but isn't, since apartAt_
   uint32_t apartAt_ = 0;
+  bool woke_ = false;           // the screen came on at wokeAt_, not long ago
+  uint32_t wokeAt_ = 0;
   uint32_t wordsSince_ = 0, wordsFor_ = 0;
   uint32_t soundEnd_ = 0;
   std::deque<Saying> sayings_;
