@@ -4,6 +4,10 @@
 #include <NetworkClientSecure.h>
 #include <WiFi.h>
 #include <esp_heap_caps.h>
+#include <esp_netif_net_stack.h>
+#include <lwip/dhcp.h>
+#include <lwip/netif.h>
+#include <lwip/prot/dhcp.h>
 #include <mbedtls/platform.h>
 
 #include <algorithm>
@@ -12,10 +16,10 @@
 #include <mutex>
 #include <vector>
 
+#include "../core/join_plan.h"
 #include "../core/link_message.h"
 #include "audio.h"
 
-static constexpr uint32_t kJoinMs = 12000;      // then ask the router again
 static constexpr int kConnectMs = 1500;         // to a computer on the same network
 static constexpr uint32_t kSilenceMs = 5000, kPingMs = 1500, kPlayedMs = 250;
 static constexpr uint32_t kFirstRetryMs = 1000, kLongestRetryMs = 8000;
@@ -44,6 +48,8 @@ static std::string missing;
 static std::atomic<bool> isResting{true}, isWifi{false}, hurry{false};
 static std::atomic<BrainState> current{BrainState::Off};
 static std::atomic<uint32_t> address{0};
+// When the radio went on, and how long after that each step was done, in ms.
+static std::atomic<uint32_t> radioAt{0}, tookJoin{0}, tookAddress{0}, tookPc{0};
 static std::atomic<int> refusal{0};  // why the last try to join the Wi-Fi failed, as wifi_err_reason_t
 static TaskHandle_t task = nullptr;
 
@@ -132,6 +138,7 @@ static bool receive(const LinkFrame& frame) {
   if (!welcomed) {
     if (type != "welcome" || json.number("version", 0) != kLinkVersion) return false;
     welcomed = true;
+    if (!tookPc) tookPc = millis() - radioAt;
     std::lock_guard<std::mutex> hold(lock);
     missing = json.text("missing");
     if (listening) outbox.push_back(JsonLine("listen").done());
@@ -299,12 +306,49 @@ static bool connect(PcPairing& to, IPAddress& last) {
   return true;
 }
 
+static JoinPlan plan;
+static std::atomic<PcLink::Memory> spoil{PcLink::Memory::Nothing};
+static bool oldAddress = false;  // using the last one again, without asking the router
+
+static void join(const WifiLogin& wifi) {
+  refusal = 0;
+  const char* password = wifi.password.empty() ? nullptr : wifi.password.c_str();
+  const PcLink::Memory wrong = spoil.exchange(PcLink::Memory::Nothing);
+  if (wrong == PcLink::Memory::Router) plan.joined({{2, 0, 0, 0, 0, 1}, 1});
+  if (wrong == PcLink::Memory::Address) plan.leased({IPAddress(10, 9, 8, 7), IPAddress(10, 9, 8, 1), IPAddress(255, 255, 255, 0)}, 7200, millis());
+  const Router* router = plan.start(millis());
+  const Lease* lease = plan.lease(millis());
+  oldAddress = lease;
+  // All zero means: ask the router.
+  if (lease) WiFi.config(IPAddress(lease->address), IPAddress(lease->gateway), IPAddress(lease->mask), IPAddress(lease->gateway));
+  else WiFi.config(IPAddress(), IPAddress(), IPAddress());
+  if (router) {
+    WiFi.begin(wifi.name.c_str(), password, router->channel, router->address.data());
+  } else {
+    WiFi.begin(wifi.name.c_str(), password);
+  }
+}
+
+/// Seconds the router lent the address for, or 0.
+static uint32_t leaseSeconds() {
+  auto* net = static_cast<netif*>(esp_netif_get_netif_impl(WiFi.STA.netif()));
+  const dhcp* asked = net ? netif_dhcp_data(net) : nullptr;
+  return asked && asked->state == DHCP_STATE_BOUND ? asked->offered_t0_lease : 0;
+}
+
+static void radioOff() {
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_OFF);
+  isWifi = false;
+  address = 0;
+}
+
 static void linkTask(void*) {
   client = new NetworkClientSecure();
   WifiLogin wifi;
   PcPairing to;
   IPAddress last;
-  uint32_t change = 0, joinAt = 0, retryAt = 0, retryMs = kFirstRetryMs;
+  uint32_t change = 0, retryAt = 0, retryMs = kFirstRetryMs;
   bool radio = false;
   for (;;) {
     bool on;
@@ -316,16 +360,15 @@ static void linkTask(void*) {
         wifi = login;
         to = pc;
         last = IPAddress();
+        plan.forget();
       }
     }
     if (!on) {
       if (radio) {
         hangUp();
-        WiFi.disconnect(true);
-        WiFi.mode(WIFI_OFF);
+        radioOff();
       }
-      radio = isWifi = false;
-      address = 0;
+      radio = false;
       current = BrainState::Off;
       isResting = true;
       ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(200));
@@ -335,35 +378,51 @@ static void linkTask(void*) {
     if (!radio) {
       radio = true;
       current = BrainState::Connecting;
+      radioAt = millis();
+      tookJoin = tookAddress = tookPc = 0;
       WiFi.persistent(false);
       WiFi.mode(WIFI_STA);
-      WiFi.begin(wifi.name.c_str(), wifi.password.empty() ? nullptr : wifi.password.c_str());
-      joinAt = millis();
+      join(wifi);
     }
     if (WiFi.status() != WL_CONNECTED) {
       isWifi = false;
       if (connected) hangUp();
-      if (millis() - joinAt >= kJoinMs) {
+      if (plan.startOver(millis(), refusal != 0)) {
         WiFi.disconnect();
-        WiFi.begin(wifi.name.c_str(), wifi.password.empty() ? nullptr : wifi.password.c_str());
-        joinAt = millis();
+        join(wifi);
       }
       vTaskDelay(pdMS_TO_TICKS(20));
       continue;
     }
     if (!isWifi) {
-      joinAt = retryAt = millis();
+      retryAt = millis();
+      Router router;
+      if (const uint8_t* place = WiFi.BSSID()) {
+        std::copy_n(place, router.address.size(), router.address.begin());
+        router.channel = WiFi.channel();
+        plan.joined(router);
+        if (!oldAddress) {
+          plan.leased({WiFi.localIP(), WiFi.gatewayIP(), WiFi.subnetMask()}, leaseSeconds(), millis());
+        }
+      }
+      if (!tookAddress) tookAddress = millis() - radioAt;
       retryMs = kFirstRetryMs;
       address = static_cast<uint32_t>(WiFi.localIP());
       isWifi = true;
       refusal = 0;
     }
-    joinAt = millis();
+    plan.alive(millis());
     if (hurry.exchange(false) && !connected) retryAt = millis();
     if (!connected) {
       if (static_cast<int32_t>(millis() - retryAt) >= 0) {
         if (connect(to, last)) {
           retryMs = kFirstRetryMs;
+        } else if (oldAddress) {
+          // Perhaps the PC is off, perhaps the address is no good any more. Ask for one to be sure.
+          plan.dropLease();
+          radioOff();
+          radio = false;
+          continue;
         } else {
           retryAt = millis() + retryMs;
           retryMs = std::min(retryMs * 2, kLongestRetryMs);
@@ -385,6 +444,8 @@ void PcLink::begin() {
   mbedtls_platform_set_calloc_free(roomyCalloc, heap_caps_free);
   WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) { refusal = info.wifi_sta_disconnected.reason; },
                ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t) { if (!tookJoin) tookJoin = millis() - radioAt; },
+               ARDUINO_EVENT_WIFI_STA_CONNECTED);
   xTaskCreatePinnedToCore(linkTask, "link", 12288, nullptr, 3, &task, 0);
 }
 
@@ -407,6 +468,8 @@ void PcLink::want(bool on) {
   if (on) isResting = false;
   if (task) xTaskNotifyGive(task);
 }
+
+void PcLink::misremember(Memory what) { spoil = what; }
 
 bool PcLink::resting() const { return isResting; }
 bool PcLink::wifi() const { return isWifi; }
@@ -478,6 +541,9 @@ PcLink::Status PcLink::status() const {
   Status s;
   s.address = IPAddress(address.load()).toString().c_str();
   s.refusal = refusal;
+  s.join = tookJoin;
+  s.addressed = tookAddress;
+  s.pc = tookPc;
   s.heap = heap_caps_get_free_size(kInternal);
   s.lowest = heap_caps_get_minimum_free_size(kInternal);
   s.stack = task ? uxTaskGetStackHighWaterMark(task) : 0;

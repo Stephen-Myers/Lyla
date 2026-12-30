@@ -9,7 +9,7 @@ static constexpr uint32_t kConnectMs = 1500;    // for the PC to answer once the
 static constexpr uint32_t kChooseMs = 8000;     // for all of it
 static constexpr uint32_t kThinkingMs = 1000;   // a shorter silence is only a gap between sentences
 static constexpr uint32_t kSaidMs = 4000;       // how long her last words stay
-static constexpr uint32_t kApartMs = 6000;     // connecting after waking takes about 3.5 s; longer is a failure
+static constexpr uint32_t kApartMs = 6000;     // connecting takes 1 to 5 s; longer is a failure
 static constexpr uint32_t kGladMs = 2000;      // to be awake again
 static constexpr uint32_t kReadMs = 3000, kReadLetterMs = 60;
 

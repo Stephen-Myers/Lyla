@@ -31,6 +31,8 @@ another USB cable, then hold BOOT while turning it on.
 - When Lyla wants a yes or no, the watch asks too. Answer in either place.
 - Swipe down for her volume, for switching her voice off (she then writes), and for the connection in words.
 - `PC` beside the battery means connected, `OFF` means not. Wi-Fi is on only while the screen is.
+  After waking it goes straight back to the last router with the last address, which takes about a second; if that
+  fails it searches and asks again.
 - Until it is set up, it plays back what you say instead.
 - The screen turns off after 15 s. The power button or an alarm wakes it. On battery, the chip
   sleeps too, and plugging in USB also wakes it within about 3 s.
@@ -81,7 +83,8 @@ neutral for that one. A model that asks for anything outside its own file is ref
 | `wake-in 60` | Sets the clock's alarm 60 s ahead (10 to 3600) |
 | `flashcheck` | Tests storage above 16 MB, in the last 4 KB, which her pictures never use |
 | `head` | Since the last time you asked: pictures a second, the longest one stayed, and how wide her mouth opened (0 to 3) |
-| `link` | Whether it is set up, on Wi-Fi and connected, why the last try to join the Wi-Fi failed (`refusal`, Espressif's reason code; 210: no password given, or the wrong kind of security), and how much memory was left at the tightest moment |
+| `link` | Whether it is set up, on Wi-Fi and connected, why the last try to join the Wi-Fi failed (`refusal`, Espressif's reason code; 210: no password given, or the wrong kind of security), how many ms after the radio went on it had joined, had an address and had the PC (`took`), and how much memory was left at the tightest moment |
+| `misremember router` | Spoils what it remembers for joining quickly, for the next time the screen comes on: `router` or `address`. It should still connect, only later |
 | `turn` | Where the conversation is, how much has been heard, and the words showing |
 | `ask-test` | Asks with one second of whatever the microphone hears, speech or not |
 | `tap`, `screen-off` | As if you had tapped her, or pressed the button |

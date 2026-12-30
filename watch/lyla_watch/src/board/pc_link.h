@@ -31,9 +31,14 @@ class PcLink : public Brain {
   /// How much of this turn's sound has been heard, or has gone by.
   uint32_t played() const;
 
+  /// For testing: the next time the radio goes on, this is remembered wrongly.
+  enum class Memory { Nothing, Router, Address };
+  void misremember(Memory what);
+
   struct Status {
     std::string address, missing;  // missing: "stt", "voice", both, or nothing
     size_t heap, lowest, stack;    // bytes of internal memory
+    uint32_t join, addressed, pc;  // ms from switching the radio on to each step, or 0
     int refusal;                   // why the last try to join the Wi-Fi failed (wifi_err_reason_t), or 0
   };
   Status status() const;

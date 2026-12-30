@@ -441,12 +441,16 @@ static void runCommand(const Command& c) {
     const bool ok = settingsForget();
     useSettings();
     Serial.println(ok ? "ok unpair" : "err unpair");
+  } else if (c.name == "misremember") {
+    const int what = nameIndex(c.arg, {"router", "address"});
+    if (what >= 0) pc.misremember(what ? PcLink::Memory::Address : PcLink::Memory::Router);
+    Serial.println(what >= 0 ? "ok misremember" : "err misremember");
   } else if (c.name == "link") {
     static constexpr const char* kStates[] = {"off", "connecting", "ready"};
     const PcLink::Status s = pc.status();
-    Serial.printf("ok link paired=%d wifi=%s pc=%s address=%s refusal=%d missing=%s heap=%u lowest=%u stack=%u\n", pc.paired(),
+    Serial.printf("ok link paired=%d wifi=%s pc=%s address=%s refusal=%d took=%lu,%lu,%lu missing=%s heap=%u lowest=%u stack=%u\n", pc.paired(),
                   pc.wifi() ? "on" : "off", kStates[static_cast<int>(pc.state())], s.address.c_str(), s.refusal,
-                  s.missing.c_str(), s.heap, s.lowest, s.stack);
+                  s.join, s.addressed, s.pc, s.missing.c_str(), s.heap, s.lowest, s.stack);
   } else if (c.name == "say") {
     homeSetOrb(OrbMood::Speaking, c.arg);
     Serial.println("ok say");

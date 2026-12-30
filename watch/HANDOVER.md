@@ -18,11 +18,11 @@ Written 2026-12-28 on the laptop and updated 2026-12-29 after building stage 3 t
 | 1. Screen, touch, sound, clock, battery, sleep | Done, tested on the watch, merged to `main` |
 | 2. Her head | Done, tested on the watch with a stand-in model, merged to `main` |
 | 12-hour time on the watch | Done, on the watch, easy to read |
-| 3. Talking through the PC | Built on `watch-stage-3` from [its plan](../docs/superpowers/plans/2026-12-28-watch-stage-3-talking-through-the-pc.md), whose three decisions the user approved. Tested by the user with the real Lyla on the laptop; only an unbroken hour asleep was skipped |
+| 3. Talking through the PC | Done. Built on `watch-stage-3` from [its plan](../docs/superpowers/plans/2026-12-28-watch-stage-3-talking-through-the-pc.md), whose three decisions the user approved. Tested by the user with the real Lyla on the laptop; only an unbroken hour asleep was skipped |
 | 4. Apps | [Outline](../docs/superpowers/plans/2026-12-28-watch-stage-4-apps-outline.md) |
 | 5. Away mode | [Outline](../docs/superpowers/plans/2026-12-28-watch-stage-5-away-mode-outline.md) |
 
-At the last full check: 559 desktop tests and 16 watch test programs passed, types were clean, the program used 27 % of its space, and she ran at 12 to 13 pictures a second while talking.
+At the last full check: 559 desktop tests and 17 watch test programs passed, types were clean, the program used 27 % of its space, and she ran at 12 to 13 pictures a second while talking.
 
 ## Setting up the PC
 
@@ -117,6 +117,9 @@ Look at `watch/.build/head-preview.png` with the user, adjust with `--zoom` and 
 - Nothing may write on the screen before `homeBegin()`: the watch then hangs at start-up without a word.
 - A sound stopped halfway in a test may just be someone touching the watch. `status` counts touches and presses.
 - `DriveBus`, one of Waveshare's libraries, is GPL-3.0. This matters if the watch program is ever given to others; tell the user before publishing a build.
+
+- Staying connected while asleep needs automatic light sleep, which Arduino's ready-made libraries are built without (`CONFIG_PM_ENABLE`). Without it the chip draws about 40 mA all the time. The user wants it if it ever gets cheap; until then the watch reconnects in about a second.
+- Adding a header also makes the next build start over (ten minutes).
 
 ## Small faults already known
 
