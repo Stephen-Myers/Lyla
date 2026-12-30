@@ -61,6 +61,12 @@ export interface VoiceConfig {
   microphoneDeviceId: string | null;
 }
 
+/** The pairing secret is not here: every window can read the settings. */
+export interface WatchConfig {
+  /** Listen for the paired watch. */
+  enabled: boolean;
+}
+
 export interface PermissionConfig {
   computerControl: boolean;
   fileReading: boolean;
@@ -327,6 +333,7 @@ export interface LylaConfig {
   memory: MemoryConfig;
   companion: CompanionConfig;
   usage: UsageConfig;
+  watch: WatchConfig;
   /** Keyed by plugin id. */
   plugins: Record<string, PluginConfigEntry>;
 }

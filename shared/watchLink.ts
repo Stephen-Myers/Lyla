@@ -90,7 +90,8 @@ export class FrameReader {
   }
 
   private read(bytes: Uint8Array): Frame[] {
-    let data = bytes;
+    // Not a Buffer, whose slice() would share memory instead of copying.
+    let data = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length);
     if (this.held.length) {
       data = new Uint8Array(this.held.length + bytes.length);
       data.set(this.held);

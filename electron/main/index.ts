@@ -292,6 +292,7 @@ function applyConfig(partial: Partial<LylaConfig>): LylaConfig {
     vision: { ...current.vision, ...partial.vision },
     memory: { ...current.memory, ...partial.memory },
     companion: { ...current.companion, ...partial.companion },
+    watch: { ...current.watch, ...partial.watch },
     // Only settings change here; turning a plugin on or off goes through SET_PLUGIN_ENABLED.
     plugins: mergePlugins(
       Object.fromEntries(

@@ -103,6 +103,7 @@ export const DEFAULT_CONFIG: LylaConfig = {
     avatarHeight: 260,
   },
   usage: { inputPerMTok: null, outputPerMTok: null, sttPerMin: null, voicePer1kChars: null, dailyLimit: null },
+  watch: { enabled: false },
   plugins: {},
 };
 
@@ -152,6 +153,7 @@ export function mergeConfig(partial: Partial<LylaConfig> | undefined): LylaConfi
       allowFullscreenApps: partial.companion?.allowFullscreenApps ?? DEFAULT_CONFIG.companion.allowFullscreenApps,
     },
     usage: { ...DEFAULT_CONFIG.usage, ...partial.usage },
+    watch: { enabled: partial.watch?.enabled === true },
     plugins: mergePlugins(partial.plugins),
   };
   merged.llm.model = resolveModelForProvider(merged.llm.provider, merged.llm.model);
