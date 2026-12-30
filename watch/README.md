@@ -153,5 +153,7 @@ With the real Lyla (2026-12-29). Tick a line only after seeing it:
 - [ ] Speech-to-text off: she says what is missing
 - [ ] Wi-Fi switched off mid-reply, and again while she thinks; PC asleep
 - [ ] An alarm while she answers, silenced with a tap, and one while asleep
-- [ ] One hour of normal use and one hour asleep on battery, by voltage
+- [x] 71 minutes of light use on battery: 100 % → 78 % by the gauge. The first 6 minutes, mostly talking, took 6 %.
+  The watch slept 57 of the 71 minutes; its longest sleep, 32 minutes, took 6 % (4024 mV after 10 minutes, 4014 mV after 30)
+- [ ] One unbroken hour asleep on battery, by voltage
 - [ ] Forget watch: it can no longer connect
